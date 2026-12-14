@@ -74,18 +74,17 @@ class Dreams104AndroidTest {
         }
     }
 
-    @Test fun dreams104NativePreferencesAndOfflineAvatarIncludingRemovalPersist() = runBlocking {
+    @Test fun dreams104NativePreferencesPersistButOfflineAvatarEditsNeverOverrideServerPhotos() = runBlocking {
         withModel { vm, repo, id ->
-            val url = "https://images.example.invalid/profile.jpg"
-            main { vm.setOwnMetadata(id, "avatar", url) }
-            until { vm.state.value.profileAvatarUrls[id] == url }
-            assertEquals(url, SettingsRepository(context).readOwnMetadata()[id]?.get("avatar"))
-            main { vm.setOwnMetadata(id, "avatar", "http://images.example.invalid/rejected.jpg") }
+            main { vm.setOwnMetadata(id, "display-name", "Nombre de prueba") }
+            until { vm.ownMetadataStore[id]?.get("display-name") == "Nombre de prueba" }
+            main { vm.setOwnMetadata(id, "avatar", "https://images.example.invalid/profile.jpg") }
             delay(100)
-            assertEquals(url, repo.readOwnMetadata()[id]?.get("avatar"))
+            assertNull(repo.readOwnMetadata()[id]?.get("avatar"))
+            assertNull(vm.state.value.profileAvatarUrls[id])
             main { vm.setOwnMetadata(id, "avatar", null) }
-            until { vm.state.value.profileAvatarUrls[id] == "" }
-            assertEquals("", SettingsRepository(context).readOwnMetadata()[id]?.get("avatar"))
+            delay(100)
+            assertNull(repo.readOwnMetadata()[id]?.get("avatar"))
             repo.updateSettings { it.copy(soundMentionsWhileVisible = true, privateAttemptActiveNotice = false, privateAttemptFloating = true) }
             val restored = SettingsRepository(context).settingsFlow.first()
             assertTrue(restored.soundMentionsWhileVisible)

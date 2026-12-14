@@ -119,7 +119,7 @@ class Dreams107StorageTest {
             main { vm.exportBackup(Uri.fromFile(file), null, false) }
             until { vm.state.value.backupMessage != null }
             assertFalse(vm.state.value.backupIsError)
-            main { vm.setOwnMetadata(net.id, "avatar", other) }
+            main { vm.saveEditingNetwork(vm.state.value.networks.single().copy(avatarUrl = other), null, false) }
             until { vm.state.value.profileAvatarUrls[net.id] == other }
             main { vm.clearBackupMessage(); vm.importBackup(Uri.fromFile(file)) }
             until { vm.state.value.backupMessage != null }

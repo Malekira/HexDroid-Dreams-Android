@@ -160,7 +160,7 @@ class NickCompletionWindowsUiTest {
             nicklists = mapOf(room to listOf("Own","+Alice")))
         compose.setContent { Chat(phone = false) }
         compose.onNodeWithText("+Alice",useUnmergedTree = true).performClick()
-        compose.onNodeWithText(context.getString(R.string.nick_op)).performScrollTo().performClick()
+        compose.onNodeWithText(context.getString(R.string.nick_op)).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         compose.runOnIdle {
             assertEquals(listOf("/msg Chan OP #demo Alice"),commands)
             assertEquals("Own",state.nicklists.getValue(room).first())
