@@ -99,14 +99,11 @@ internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: 
             RemoteBitmaps.invalidateScope(net + "\u0000" + account)
         next.photos[account]?.let { avatarWithdrawals.record(net,account,it) }
         // Room members arrive through SUB/SYNC. Do not queue a GET for every WHOX reply:
-        // that can delay chat commands on large channels. Query self and private contacts.
+        // that can delay chat commands on large channels. Query self and the visible private contact.
         val folded = ircCasefold(nick,conn.avatarCaseMapping)
-        val inRoom = _state.value.nicklists.any { (key,members) ->
-            key.startsWith(net + "::") && members.any {
-                ircCasefold(it.trimStart { c -> c in "~&@%+" + conn.prefixSymbols },conn.avatarCaseMapping) == folded
-            }
-        }
-        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping) || !inRoom)
+        val visiblePrivate = _state.value.selectedBuffer.takeIf { it.startsWith(net + "::") }
+            ?.substringAfter("::")?.let { ircCasefold(it,conn.avatarCaseMapping) == folded } == true
+        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping) || visiblePrivate)
             requestAvatarMetadata(net,nick,force = true)
     }
 }
