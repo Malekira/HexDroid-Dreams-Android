@@ -50,8 +50,11 @@ data class ChannelPrefs(
      * another client, a local one by this device.
      */
     val syncedMute: Boolean = false,
+    val serviceModeration: Boolean = false,
+    val moderationService: String = "",
+    val moderationTemplates: Map<String,String> = emptyMap(),
 ) {
-    val isDefault: Boolean get() = !muted && highlightWords.isEmpty() && events == null && !syncedMute
+    val isDefault: Boolean get() = !muted && highlightWords.isEmpty() && events == null && !syncedMute && !serviceModeration && moderationService.isBlank() && moderationTemplates.isEmpty()
 }
 
 fun UiSettings.eventPrefs(): EventPrefs = EventPrefs(
@@ -88,6 +91,9 @@ object ChannelPrefsCodec {
             val o = JSONObject()
             if (p.muted) o.put("muted", true)
             if (p.syncedMute) o.put("syncedMute", true)
+            if (p.serviceModeration) o.put("serviceModeration",true)
+            if (p.moderationService.isNotBlank()) o.put("moderationService",p.moderationService)
+            if (p.moderationTemplates.isNotEmpty()) o.put("moderationTemplates",JSONObject(p.moderationTemplates))
             if (p.highlightWords.isNotEmpty()) o.put("highlightWords", JSONArray(p.highlightWords))
             p.events?.let { e ->
                 o.put("events", JSONObject().apply {
@@ -134,6 +140,13 @@ object ChannelPrefsCodec {
                 highlightWords = words,
                 events = events,
                 syncedMute = o.optBoolean("syncedMute", false),
+                serviceModeration = o.optBoolean("serviceModeration",false),
+                moderationService = o.optString("moderationService","").take(130),
+                moderationTemplates = o.optJSONObject("moderationTemplates")?.let { values ->
+                    com.boxlabs.hexdroid.ServiceModerationAction.entries.mapNotNull { action ->
+                        values.optString(action.name,"").takeIf { it.isNotBlank() }?.take(320)?.let { action.name to it }
+                    }.toMap()
+                }.orEmpty(),
             )
             if (!p.isDefault) out[keyFor(key)] = p
         }

@@ -23,6 +23,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.viewModelScope
 import com.boxlabs.hexdroid.connection.ProxyType
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -285,12 +286,22 @@ internal fun IrcViewModel.launchNotificationAvatarSync() {
             val blocked=!st.settings.chatZonaAvatarsEnabled ||
                 (st.settings.avatarWifiOnly && !com.boxlabs.hexdroid.ui.isOnWifi(appContext))
             val urls=if(blocked) emptyMap() else st.networks.mapNotNull { net ->
-                val values=st.connections[net.id]?.avatarUrls?.filterValues { automaticAvatarAllowed(it,host) }
+                val conn = st.connections[net.id] ?: return@mapNotNull null
+                val values = conn?.accountAvatars?.accounts?.mapNotNull { (nick,account) ->
+                    conn.accountAvatars.photos[account]?.url()?.takeIf { automaticAvatarAllowed(it,host) }?.let { nick to it }
+                }?.toMap()
                 if(net.proxyType!=ProxyType.NONE || values.isNullOrEmpty()) null else net.id to values
             }.toMap()
-            Triple(urls,host to st.settings.avatarWifiOnly,st.connections.mapValues { it.value.avatarCaseMapping })
-        }.distinctUntilChanged().collect { (urls,policy,mappings) ->
-            Avatars.setAllowedUrls(urls,urls.keys.associateWith { policy.first },mappings,policy.second)
+            val scopes = st.connections.mapValues { (net,conn) -> conn.accountAvatars.accounts.mapValues { (nick,_) ->
+                conn.accountAvatars.scope(net,nick,conn.avatarCaseMapping)
+            } }
+            NotificationAvatarPolicy(urls,host,st.settings.avatarWifiOnly,st.connections.mapValues { it.value.avatarCaseMapping },scopes)
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default).distinctUntilChanged().collect { policy ->
+            Avatars.setAllowedUrls(policy.urls,policy.urls.keys.associateWith { policy.host },policy.mappings,policy.wifiOnly,policy.scopes)
+            notifier.refreshAvatarPeople()
         }
     }
 }
+
+private data class NotificationAvatarPolicy(val urls: Map<String,Map<String,String>>,val host: String?,val wifiOnly: Boolean,
+    val mappings: Map<String,String>,val scopes: Map<String,Map<String,String>>)

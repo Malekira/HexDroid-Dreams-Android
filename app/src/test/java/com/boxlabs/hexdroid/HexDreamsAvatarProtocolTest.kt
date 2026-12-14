@@ -56,4 +56,19 @@ class HexDreamsAvatarProtocolTest {
             assertFalse(h.server.pending().any { it.startsWith("METADATA ") })
         } finally { h.close() }
     }
+    @Test fun accountTagsWhoxJoinAndWhoisProvideVerifiedBindingsWithoutAutomaticWhois() {
+        val h=IrcTestHarness("echo-message extended-join account-tag account-notify")
+        try {
+            h.server.send("@account=account-a :Alice!u@host PRIVMSG me :hello")
+            assertEquals("account-a",h.await<IrcEvent.AccountChanged> { it.nick=="Alice" }.account)
+            h.server.send(":srv 330 me Bob account-b :is logged in as")
+            assertEquals("account-b",h.await<IrcEvent.AccountChanged> { it.nick=="Bob" }.account)
+            h.server.send(":Carol!u@host JOIN #room * :Guest")
+            assertEquals("*",h.await<IrcEvent.AccountChanged> { it.nick=="Carol" }.account)
+            h.server.send(":srv 354 me 42 u host srv Dave H account-d :Real name")
+            assertEquals("account-d",h.await<IrcEvent.AccountChanged> { it.nick=="Dave" }.account)
+            h.sync("accounts-done")
+            assertFalse(h.server.pending().any { it.startsWith("WHOIS ") })
+        } finally { h.close() }
+    }
 }

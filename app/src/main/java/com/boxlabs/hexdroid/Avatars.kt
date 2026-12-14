@@ -45,7 +45,8 @@ object Avatars {
 
     /** Metadata avatar URLs that notifications may fetch, per network id, keyed by casefolded nick. */
     @Volatile
-    private var allowedUrls: Map<String, Map<String, String>> = emptyMap()
+    private var allowedPhotos: Map<String, Map<String, Photo>> = emptyMap()
+    data class Photo(val url: String, val scope: String)
 
     private val letters = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>) = size > MAX_LETTERS
@@ -63,15 +64,32 @@ object Avatars {
         private set
     @Volatile private var caseMappings: Map<String,String> = emptyMap()
     fun configuredHost(networkId:String):String? = configuredHosts[networkId]
-    fun setAllowedUrls(urls: Map<String, Map<String, String>>, hosts: Map<String,String?> = emptyMap(), mappings: Map<String,String> = emptyMap(), wifiOnly: Boolean = false) {
+    fun setAllowedUrls(urls: Map<String, Map<String, String>>, hosts: Map<String,String?> = emptyMap(), mappings: Map<String,String> = emptyMap(), wifiOnly: Boolean = false, scopes: Map<String,Map<String,String>> = emptyMap()) {
         this.wifiOnly=wifiOnly
         configuredHosts=hosts;caseMappings=mappings
-        allowedUrls = urls
+        allowedPhotos = urls.mapValues { (net,values) -> values.mapValues { (nick,url) -> Photo(url,scopes[net]?.get(nick) ?: net) } }
     }
 
     /** The metadata avatar URL notifications may use for [nick] on [networkId], if any. */
     fun urlFor(networkId: String, nick: String): String? =
-        allowedUrls[networkId]?.get(ircCasefold(nick.trim(),caseMappings[networkId] ?: "rfc1459"))
+        photoFor(networkId,nick)?.url
+    fun photoFor(networkId: String, nick: String): Photo? =
+        allowedPhotos[networkId]?.get(ircCasefold(nick.trim(),caseMappings[networkId] ?: "rfc1459"))
+    fun scopesForUrl(networkId: String,url: String): Set<String> =
+        allowedPhotos[networkId]?.values?.filter { it.url == url }?.map { it.scope }?.toSet().orEmpty()
+    private val smallSilhouette by lazy { drawSilhouette(false) }
+    private val largeSilhouette by lazy { drawSilhouette(true) }
+    fun silhouetteAvatar(adaptive: Boolean = false): Bitmap = if (adaptive) largeSilhouette else smallSilhouette
+    private fun drawSilhouette(adaptive: Boolean): Bitmap {
+        val size = if (adaptive) ADAPTIVE_SIZE else SIZE
+        val bitmap = Bitmap.createBitmap(size,size,Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GRAY }
+        val centre = size / 2f
+        canvas.drawCircle(centre,size * .33f,size * .15f,paint)
+        canvas.drawRoundRect(RectF(size*.19f,size*.53f,size*.81f,size*.87f),size*.2f,size*.2f,paint)
+        return bitmap
+    }
 
     /** The first letter or digit of [name], ignoring channel and status prefixes. */
     fun initialOf(name: String): String {

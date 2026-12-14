@@ -23,8 +23,8 @@ class PhotoLogPolicyTest {
     @Test fun officialCacheVersionsRefreshWithoutChangingSignedThirdPartyUrls() {
         val official="https://chat-avatars.chateagratis.net/a.jpg?size=2&v=old"
         assertEquals(official, avatarRequestUrl(official, 123456, false))
-        assertEquals("https://chat-avatars.chateagratis.net/a.jpg?size=2&v=123456", avatarRequestUrl(official, 123456, true))
-        assertEquals("https://chat-avatars.chateagratis.net/a.jpg?v=2", avatarRequestUrl("https://images.chateagratis.net/a.jpg", 120000, false))
+        assertEquals(official, avatarRequestUrl(official, 123456, true))
+        assertEquals("https://chat-avatars.chateagratis.net/a.jpg", avatarRequestUrl("https://images.chateagratis.net/a.jpg", 120000, false))
         val signed="https://example.org/a.jpg?sig=a%2Fb&v=original"
         assertEquals(signed, avatarRequestUrl(signed, 123456, true))
     }

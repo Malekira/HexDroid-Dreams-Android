@@ -1,6 +1,8 @@
 /* HexDroidIRC — Copyright (C) 2026 boxlabs. GPL-3.0-or-later. */
 package com.boxlabs.hexdroid.ui
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -55,6 +57,7 @@ internal fun ProfileAvatarField(url: String, onChange: (String) -> Unit,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, autoCorrectEnabled = false),
             modifier = Modifier.fillMaxWidth().testTag("network-profile-avatar"))
         if (!valid) Text(stringResource(R.string.dreams_avatar_invalid), color = MaterialTheme.colorScheme.error)
+        if (source == null) Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.size(48.dp).testTag("profile-avatar-silhouette"))
         if (source != null && valid) {
             if (url.isBlank()) {
                 Text(stringResource(R.string.dreams_avatar_automatic), style = MaterialTheme.typography.labelLarge)

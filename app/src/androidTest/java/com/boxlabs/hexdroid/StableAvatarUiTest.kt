@@ -33,15 +33,15 @@ class StableAvatarUiTest {
         val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={url,_->calls+=url;bitmap}
         var state by mutableStateOf(UiState(networks=listOf(profile),activeNetworkId=id,selectedBuffer=key,
             buffers=mapOf(key to UiBuffer("Alice",log=BufferLog(messages=persistentListOf(UiMessage(1,System.currentTimeMillis(),"Alice","uno"),UiMessage(2,System.currentTimeMillis(),"Bob","dos"))))),
-            connections=mapOf(id to NetConnState(myNick="OwnNick",avatarUrls=mapOf("alice" to alice,"bob" to bob))),
+            connections=mapOf(id to NetConnState(myNick="OwnNick",avatarUrls=mapOf("alice" to alice,"bob" to bob),accountAvatars=AccountAvatarDirectory().bind("Alice","a","rfc1459").bind("Bob","b","rfc1459").metadata("Alice","avatar",alice,"rfc1459").metadata("Bob","avatar",bob,"rfc1459"))),
             settings=UiSettings(imagePreviewsEnabled=true,imagePreviewsWifiOnly=false,chatZonaAvatarsEnabled=true,chatZonaAvatarsInMessages=true),showBufferList=false,showNickList=false))
         compose.setContent { CompositionLocalProvider(LocalAvatarLoader provides loader) { HexDroidIRCTheme { Chat(state) } } }
         compose.waitUntil(5000) { calls.contains(alice) && calls.contains(bob) };compose.waitForIdle()
         val initial=calls.toList()
-        compose.runOnIdle { state=state.copy(connections=mapOf(id to state.connections[id]!!.copy(avatarRevision=1,avatarUrls=state.connections[id]!!.avatarUrls+("carol" to "https://chat-avatars.chateagratis.net/carol.png")))) }
+        compose.runOnIdle { state=state.copy(connections=mapOf(id to state.connections[id]!!.copy(accountAvatars=state.connections[id]!!.accountAvatars.bind("Carol","c","rfc1459").metadata("Carol","avatar","https://chat-avatars.chateagratis.net/carol.png","rfc1459"),avatarRevision=1,avatarUrls=state.connections[id]!!.avatarUrls+("carol" to "https://chat-avatars.chateagratis.net/carol.png")))) }
         compose.waitForIdle();assertEquals(initial,calls.toList())
         val updated="https://chat-avatars.chateagratis.net/alice-new.png"
-        compose.runOnIdle { state=state.copy(connections=mapOf(id to state.connections[id]!!.copy(avatarRevision=2,avatarUrls=state.connections[id]!!.avatarUrls+("alice" to updated)))) }
+        compose.runOnIdle { state=state.copy(connections=mapOf(id to state.connections[id]!!.copy(accountAvatars=state.connections[id]!!.accountAvatars.metadata("Alice","avatar",updated,"rfc1459"),avatarRevision=2,avatarUrls=state.connections[id]!!.avatarUrls+("alice" to updated)))) }
         compose.waitUntil(5000) { calls.contains(updated) };compose.waitForIdle()
         assertEquals(initial.count { it==bob },calls.count { it==bob })
     }

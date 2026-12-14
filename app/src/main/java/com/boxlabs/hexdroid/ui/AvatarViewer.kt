@@ -50,7 +50,7 @@ fun AvatarThumbnail(url: String, nick: String, modifier: Modifier = Modifier, re
         image?.let {
             Image(it, stringResource(R.string.dreams_expand_avatar, nick), contentScale = ContentScale.Crop,
                 filterQuality = FilterQuality.High, modifier = Modifier.fillMaxSize())
-        } ?: Text(nick.trimStart('~','&','@','%','+').take(2).uppercase(), style = MaterialTheme.typography.labelSmall)
+        } ?: Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.fillMaxSize())
     }
 }
 
@@ -75,7 +75,7 @@ fun AvatarViewer(url: String, nick: String, onDismiss: () -> Unit,
                         contentScale = ContentScale.Fit, filterQuality = FilterQuality.High,
                         modifier = Modifier.fillMaxSize().testTag("avatar-full-image"))
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(nick.trimStart('~','&','@','%','+').take(2).uppercase(),style=MaterialTheme.typography.headlineMedium)
+                        Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.size(44.dp))
                         Text(stringResource(avatarFailureText(RemoteBitmaps.failure(url, fullSize = true,scope=scope))))
                         TextButton(onClick = { attempt++ }, modifier = Modifier.testTag("avatar-retry")) { Text(stringResource(R.string.dreams_retry)) }
                     }
@@ -90,7 +90,7 @@ fun AvatarViewer(url: String, nick: String, onDismiss: () -> Unit,
 internal fun AvatarMessageRow(url: String?, nick: String, refreshEveryMs: Long, refreshToken: Int = 0, scope: String = "", configuredHost: String? = null, wifiOnly: Boolean = false, showAvatar: Boolean = url != null, onOpen: () -> Unit, content: @Composable () -> Unit) {
     if (!showAvatar) content()
     else Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        if(url==null) Box(Modifier.padding(end=6.dp).size(28.dp),contentAlignment=Alignment.Center) { Text(nick.trimStart('~','&','@','%','+').take(2).uppercase(),style=MaterialTheme.typography.labelSmall) }
+        if(url==null) Box(Modifier.padding(end=6.dp).size(28.dp),contentAlignment=Alignment.Center) { Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.fillMaxSize()) }
         else AvatarThumbnail(url, nick, Modifier.padding(end = 6.dp).size(28.dp), refreshToken = refreshToken, refreshEveryMs = refreshEveryMs, scope=scope, configuredHost=configuredHost, wifiOnly=wifiOnly, onOpen = onOpen)
         Box(Modifier.weight(1f)) { content() }
     }

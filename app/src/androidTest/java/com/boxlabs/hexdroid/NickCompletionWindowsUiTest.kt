@@ -138,6 +138,35 @@ class NickCompletionWindowsUiTest {
         }
     }
 
+    @Test fun ownOperatorControlsAreAvailableOnTheOwnNickAndSendRealModeCommands() {
+        fixture(tabs = false)
+        val room = first + "::#demo"
+        state = state.copy(showBufferList = false,showNickList = true,
+            connections = state.connections + (first to NetConnState(connected = true,myNick = "Own",myAccount = "account")),
+            nicklists = mapOf(room to listOf("@Own","+Alice")))
+        compose.setContent { Chat(phone = false) }
+        compose.onNodeWithText("@Own",useUnmergedTree = true).performClick()
+        compose.onNodeWithText(context.getString(R.string.nick_deop)).performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(listOf("/mode #demo -o Own"),commands) }
+    }
+
+    @Test fun registeredRoomControlsUseChanWithoutGivingTheCallerAnOperatorMode() {
+        fixture(tabs = false)
+        val room = first + "::#demo"
+        state = state.copy(showBufferList = false,showNickList = true,
+            connections = state.connections + (first to NetConnState(connected = true,myNick = "Own",myAccount = "account")),
+            channelPrefs = mapOf(com.boxlabs.hexdroid.data.ChannelPrefsCodec.keyFor(room) to
+                com.boxlabs.hexdroid.data.ChannelPrefs(serviceModeration = true,moderationService = "Chan")),
+            nicklists = mapOf(room to listOf("Own","+Alice")))
+        compose.setContent { Chat(phone = false) }
+        compose.onNodeWithText("+Alice",useUnmergedTree = true).performClick()
+        compose.onNodeWithText(context.getString(R.string.nick_op)).performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals(listOf("/msg Chan OP #demo Alice"),commands)
+            assertEquals("Own",state.nicklists.getValue(room).first())
+        }
+    }
+
     @Test fun quickMenuContainsOnlyTheRequestedEntries() {
         fixture(tabs = false); state = state.copy(showBufferList = false)
         compose.setContent { Chat(phone = true) }

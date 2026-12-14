@@ -26,21 +26,18 @@ class Dreams111AvatarUiTest {
         return compose.onNodeWithTag(tag)
     }
 
-    @Test fun dreams111IdentityShowsTheAutomaticPhotoAndCanSaveItsResolvedAddress() {
+    @Test fun dreams111IdentityDoesNotGuessAPhotoForAnUnauthenticatedAccount() {
         val net=SettingsRepository(context).defaultNetworks().first().copy(id="photo-identity-demo",host="irc.chatzona.org",nick="DemoNick01",avatarUrl=null,proxyType=ProxyType.NONE)
         val urls=CopyOnWriteArrayList<String>();val bitmap=image
         var saved:com.boxlabs.hexdroid.data.NetworkProfile?=null
         val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={url,_->urls+=url;bitmap}
         compose.setContent { CompositionLocalProvider(LocalAvatarLoader provides loader) { HexDroidIRCTheme {
-            NetworkEditScreen(UiState(settings=UiSettings(settingsOnePage=true,chatZonaAvatarsEnabled=true,imagePreviewsEnabled=true,imagePreviewsWifiOnly=false),editingNetwork=net),onCancel={},onSave={p,_,_->saved=p})
+            NetworkEditScreen(UiState(settings=UiSettings(settingsOnePage=true,chatZonaAvatarsEnabled=true),editingNetwork=net),
+                onCancel={},onSave={p,_,_->saved=p})
         } } }
-        awaitTag("profile-avatar-preview").performScrollTo().assertIsDisplayed().assertHasClickAction()
-        val expected="https://chat-avatars.chateagratis.net/avatar/Chat/DemoNick01.png"
-        compose.waitUntil(5_000){urls.contains(expected)}
-        compose.onNodeWithTag("profile-avatar-source").assertTextEquals(expected)
-        compose.onNodeWithTag("profile-avatar-use-source").performScrollTo().performClick()
+        compose.onNodeWithTag("profile-avatar-preview").assertDoesNotExist()
         compose.onNodeWithTag("network-save").performClick()
-        compose.runOnIdle { assertEquals(expected,saved!!.avatarUrl);assertEquals(net.username,saved!!.username);assertEquals(net.realname,saved!!.realname) }
+        compose.runOnIdle { assertTrue(urls.isEmpty());assertNull(saved!!.avatarUrl) }
     }
     @Test fun dreams111RetryLoadsTheSamePhotoAgainAfterFailureWithoutWaitingFiveMinutes() {
         val calls=CopyOnWriteArrayList<String>();val bitmap=image
@@ -76,7 +73,7 @@ class Dreams111AvatarUiTest {
         val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={url,_->calls+=url;bitmap}
         compose.setContent { CompositionLocalProvider(LocalAvatarLoader provides loader) { HexDroidIRCTheme {
             NetworkEditScreen(UiState(settings=UiSettings(settingsOnePage=true,chatZonaAvatarsEnabled=true,imagePreviewsEnabled=true,imagePreviewsWifiOnly=false),editingNetwork=net,
-                connections=mapOf(net.id to NetConnState(myNick="DemoNick01",connected=true,hasUserMetadata=true,avatarUrls=mapOf("demonick01" to metadata)))),
+                connections=mapOf(net.id to NetConnState(myNick="DemoNick01",connected=true,myAccount="RegisteredAccount",hasUserMetadata=true,avatarUrls=mapOf("demonick01" to metadata),accountAvatars=AccountAvatarDirectory().bind("DemoNick01","RegisteredAccount","rfc1459").metadata("DemoNick01","avatar",metadata,"rfc1459")))),
                 onCancel={},onSave={p,_,_->saved=p},onRequestAvatarMetadata={_,_->requests++})
         } } }
         awaitTag("profile-avatar-preview").performScrollTo().assertIsDisplayed()
@@ -92,7 +89,7 @@ class Dreams111AvatarUiTest {
         val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={url,_->calls+=url;bitmap}
         val state=UiState(networks=listOf(net),activeNetworkId=id,selectedBuffer=key,
             buffers=mapOf(key to UiBuffer("#demo",log=BufferLog(messages=kotlinx.collections.immutable.persistentListOf(UiMessage(1,System.currentTimeMillis(),nick,"Mensaje propio de prueba"))))),
-            connections=mapOf(id to NetConnState(myNick=nick,avatarUrls=mapOf(nick.lowercase() to metadata))),profileAvatarUrls=mapOf(id to ""),
+            connections=mapOf(id to NetConnState(myNick=nick,avatarUrls=mapOf(nick.lowercase() to metadata),accountAvatars=AccountAvatarDirectory().bind(nick,"RegisteredAccount","rfc1459").metadata(nick,"avatar",metadata,"rfc1459"))),profileAvatarUrls=mapOf(id to "https://chat-avatars.chateagratis.net/obsolete-local.png"),
             settings=UiSettings(chatZonaAvatarsEnabled=true,chatZonaAvatarsInMessages=true,imagePreviewsEnabled=true,imagePreviewsWifiOnly=false),showBufferList=false,showNickList=false)
         compose.setContent { CompositionLocalProvider(LocalAvatarLoader provides loader) { HexDroidIRCTheme {
             ChatScreen(state,onSelectBuffer={},onSend={},onDisconnect={},onReconnect={},onExit={},

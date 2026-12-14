@@ -37,17 +37,10 @@ internal fun normalizeWebPhotoUrl(value: String?, legacy: Boolean = false): Stri
     result.takeIf(::validAvatarUrl)
 }.getOrNull()
 
-/** Version only the official endpoint. Signed/third-party query strings remain untouched. */
-internal fun avatarRequestUrl(source: String, nowMs: Long, refresh: Boolean): String {
-    val normalized = normalizeWebPhotoUrl(source) ?: return source
-    val uri = URI(normalized)
-    if (uri.host !in photoHosts || uri.path.endsWith("/default.png")) return normalized
-    val query = uri.rawQuery?.split('&').orEmpty()
-    if (!refresh && query.any { it.substringBefore('=') == "v" }) return normalized
-    val remaining = query.filterNot { it.substringBefore('=') == "v" || it.isEmpty() }
-    val version = if (refresh) nowMs else nowMs / 60_000L
-    return normalized.substringBefore('?') + "?" + (remaining + "v=$version").joinToString("&")
-}
+/** The published URL is authoritative; a cache-busting query cannot discover a new file. */
+internal fun avatarRequestUrl(source: String, nowMs: Long, refresh: Boolean): String =
+    normalizeWebPhotoUrl(source) ?: source
+
 
 /** A web payload carries no displayable real name. Ordinary real names are untouched. */
 internal fun displayRealname(value: String): String = if (webPhotoFromGecos(value) != null) "" else value

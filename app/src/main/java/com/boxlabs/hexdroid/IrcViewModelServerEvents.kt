@@ -105,7 +105,7 @@ internal fun IrcViewModel.handleServerEvent(netId: String, ev: IrcEvent) {
                         _state.update { it.copy(notifyAlerts = it.notifyAlerts.filterNot { alert -> alert.network == netId }) }
                         setNetConn(netId) { it.copy(contactPresence = emptyMap()) }
                         RemoteBitmaps.invalidateScope(netId)
-                        setNetConn(netId) { it.copy(avatarUrls = emptyMap(), avatarAliasUrls = emptyMap(), legacyAvatarUrls = emptyMap(),
+                        setNetConn(netId) { it.copy(accountAvatars = AccountAvatarDirectory(),myAccount = null,avatarUrls = emptyMap(), avatarAliasUrls = emptyMap(), legacyAvatarUrls = emptyMap(),
                             primaryAvatarNicks = emptySet(), avatarRevision = it.avatarRevision + 1) }
                         sessionPrivateAccepted.removeAll { id -> privateRequestNetworkKeys[netId]?.contains(id) == true }
                         _state.update { it.copy(callerIdNetworks = it.callerIdNetworks - netId) }
@@ -727,7 +727,7 @@ internal fun IrcViewModel.handleServerEvent(netId: String, ev: IrcEvent) {
                     is IrcEvent.ISupport -> {
                         if (_state.value.connections[netId]?.avatarCaseMapping?.let { it != ev.caseMapping } == true) {
                             RemoteBitmaps.invalidateScope(netId)
-                            setNetConn(netId) { it.copy(avatarUrls=emptyMap(),avatarAliasUrls=emptyMap(),legacyAvatarUrls=emptyMap(),primaryAvatarNicks=emptySet(),avatarRevision=it.avatarRevision+1) }
+                            setNetConn(netId) { it.copy(accountAvatars = AccountAvatarDirectory(),avatarUrls=emptyMap(),avatarAliasUrls=emptyMap(),legacyAvatarUrls=emptyMap(),primaryAvatarNicks=emptySet(),avatarRevision=it.avatarRevision+1) }
                         }
                         setNetConn(netId) { conn -> conn.copy(avatarCaseMapping = ev.caseMapping, monitorLimit = ev.monitorLimit) }
                         if (ev.networkName != null) setNetConn(netId) { it.copy(serverNetworkName = ev.networkName.take(128)) }

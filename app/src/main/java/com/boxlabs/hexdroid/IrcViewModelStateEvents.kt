@@ -36,12 +36,14 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
         // IRCv3 ACCOUNT: services account login/logout notification.
         is IrcEvent.AccountChanged -> {
             if (ev.isHistory) return
+            noteAvatarAccount(netId,ev.nick,ev.account)
             val myNick = _state.value.connections[netId]?.myNick ?: return
             val isMe = casefoldText(netId, ev.nick) == casefoldText(netId, myNick)
             if (isMe) {
-                val acct = ev.account.takeIf { it != "*" && it.isNotBlank() }
+                val acct = ev.account.takeIf { it != "*" && it != "0" && it.isNotBlank() }
+                val changed = _state.value.connections[netId]?.myAccount != acct
                 setNetConn(netId) { it.copy(myAccount = acct) }
-                if (acct != null) onChatZonaAccount(netId)
+                if (changed && acct != null) onChatZonaAccount(netId)
             }
             // Keep authentication state without announcing logins/logouts in chat.
         }
@@ -426,6 +428,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
                             else st.displayNames + (mdKey to clean))
                     }
                     "avatar", "avatar-url" -> {
+                        noteAccountAvatarMetadata(netId,ev.target,ev.key,ev.value,ev.absent)
                         val st = _state.value.connections[netId]
                         val old = if (ev.key == "avatar") st?.avatarUrls?.get(mdKey) else st?.avatarAliasUrls?.get(mdKey)
                         // A first GET can answer KEYNOTSET: no published key exists yet, so

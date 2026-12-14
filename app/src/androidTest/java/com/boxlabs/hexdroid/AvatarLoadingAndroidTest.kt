@@ -47,7 +47,7 @@ class AvatarLoadingAndroidTest {
         val encoded=java.util.Base64.getEncoder().encodeToString("#|#|#|/photos/$id.png".toByteArray())
         val source=webPhotoFromGecos(encoded)!!.url!!
         var state by mutableStateOf(UiState(networks=listOf(profile),activeNetworkId=id,selectedBuffer=key,buffers=mapOf(key to UiBuffer("Alice")),
-            connections=mapOf(id to NetConnState(myNick="OwnNick",legacyAvatarUrls=mapOf("alice" to source))),showBufferList=false,showNickList=false))
+            connections=mapOf(id to NetConnState(myNick="OwnNick",legacyAvatarUrls=mapOf("alice" to source),accountAvatars=AccountAvatarDirectory().bind("Alice","registeredAlice","rfc1459").metadata("Alice","web",source,"rfc1459"))),showBufferList=false,showNickList=false))
         assertFalse(state.settings.imagePreviewsEnabled);assertTrue(state.settings.imagePreviewsWifiOnly)
         RemoteBitmaps.connectionFactory={ url -> requests+=url.toString();Connection(url,bytes) }
         try {

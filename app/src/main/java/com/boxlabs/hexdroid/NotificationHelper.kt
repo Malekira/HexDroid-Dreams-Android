@@ -10,6 +10,8 @@
 
 package com.boxlabs.hexdroid
 
+import kotlinx.coroutines.launch
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -633,6 +635,19 @@ class NotificationHelper(private val ctx: Context) {
     }
 
     /** Fetch the avatars [urls] in the background, reposting [tag]'s conversation as each arrives. */
+    private val accountPhotoRefreshScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Default)
+    private var accountPhotoRefreshJob: kotlinx.coroutines.Job? = null
+    fun refreshAvatarPeople() {
+        synchronized(postLock) {
+            accountPhotoRefreshJob?.cancel()
+            accountPhotoRefreshJob = accountPhotoRefreshScope.launch {
+                kotlinx.coroutines.delay(150)
+                val tags = synchronized(postLock) { lastPosts.keys.toList() }
+                tags.forEach(::refreshConversation)
+            }
+        }
+    }
+
     private fun fetchAvatars(tag: String, urls: Set<String>) {
         if (Avatars.wifiOnly && !com.boxlabs.hexdroid.ui.isOnWifi(ctx)) return
         val networkId=synchronized(postLock) { lastPosts[tag]?.networkId } ?: return
@@ -641,7 +656,7 @@ class NotificationHelper(private val ctx: Context) {
         for (url in urls) {
             val last = avatarFetches.put("$tag\u0000$url", now)
             if (last != null && now - last < AVATAR_FETCH_GAP_MS) continue
-            RemoteBitmaps.load(url,scope=networkId,configuredHost=Avatars.configuredHost(networkId)) { refreshConversation(tag) }
+            for (scope in Avatars.scopesForUrl(networkId,url)) RemoteBitmaps.load(url,scope=scope,configuredHost=Avatars.configuredHost(networkId)) { refreshConversation(tag) }
         }
     }
 
@@ -661,26 +676,28 @@ class NotificationHelper(private val ctx: Context) {
      * added to [missing].
      */
     private fun avatarFor(networkId: String, nick: String, missing: MutableSet<String>): android.graphics.Bitmap {
-        val url = Avatars.urlFor(networkId, nick) ?: return Avatars.letterAvatar(nick)
-        val photo = RemoteBitmaps.cached(url,scope=networkId)
+        val avatar = Avatars.photoFor(networkId,nick) ?: return Avatars.silhouetteAvatar()
+        val url = avatar.url
+        val photo = RemoteBitmaps.cached(url,scope=avatar.scope)
         if (photo == null) {
             missing += url
-            return Avatars.letterAvatar(nick)
+            return Avatars.silhouetteAvatar()
         }
         return Avatars.circlePhoto(url, photo)
     }
 
     /** The conversation icon for [name]: its metadata avatar once fetched, else a lettered one. */
     private fun conversationIcon(networkId: String, name: String, missing: MutableSet<String>): ConversationIcon {
-        val url = Avatars.urlFor(networkId, name)
-        val photo = url?.let { RemoteBitmaps.cached(it,scope=networkId) }
+        val avatar = Avatars.photoFor(networkId,name)
+        val url = avatar?.url
+        val photo = avatar?.let { RemoteBitmaps.cached(it.url,scope=it.scope) }
         if (url != null && photo != null) {
-            return ConversationIcon("url:$url", IconCompat.createWithAdaptiveBitmap(Avatars.adaptivePhoto(url, photo)))
+            return ConversationIcon("url:$url:" + avatar?.scope, IconCompat.createWithAdaptiveBitmap(Avatars.adaptivePhoto(url, photo)))
         }
         if (url != null) missing += url
         return ConversationIcon(
             "letter:" + name.lowercase(java.util.Locale.ROOT),
-            IconCompat.createWithAdaptiveBitmap(Avatars.letterAvatar(name, adaptive = true)),
+            IconCompat.createWithAdaptiveBitmap(if (name.startsWith("#") || name.startsWith("&")) Avatars.letterAvatar(name,adaptive = true) else Avatars.silhouetteAvatar(adaptive = true)),
         )
     }
 
