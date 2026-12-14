@@ -9,8 +9,8 @@ android {
         applicationId = "com.malekira.hexdroid.personal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 63
-        versionName = "1.0.24"
+        versionCode = 64
+        versionName = "1.0.25"
         buildConfigField("boolean", "LITE_BUILD", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

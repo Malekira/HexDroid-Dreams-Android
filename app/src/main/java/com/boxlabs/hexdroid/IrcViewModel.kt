@@ -500,6 +500,7 @@ class IrcViewModel(
      * The user's own metadata values, persisted per network id then key, and re-applied
      * on connect so they survive reconnects even on servers that don't store them.
      */
+    internal val avatarWithdrawals by lazy { AvatarWithdrawalJournal(appContext) }
     internal val ownMetadataStore: MutableMap<String, MutableMap<String, String>> =
         java.util.concurrent.ConcurrentHashMap()
     internal var ownMetadataLoaded = false
@@ -3140,6 +3141,16 @@ fun startAddNetwork() {
         viewModelScope.launch {
             val cleaned = value?.trim().orEmpty()
             if (key == "avatar" && !validAvatarUrl(cleaned)) return@launch
+            if (key == "avatar" || key == "avatar-url") {
+                val connection = _state.value.connections[netId] ?: return@launch
+                if (connection.myAccount == null || !connection.connected) return@launch
+                if (cleaned.isNotEmpty() && currentAccountAvatarUrl(cleaned) == null) return@launch
+                if (serverSupportsMetadata(netId)) runCatching {
+                    runtimes[netId]?.client?.setOwnMetadata(key,cleaned.ifEmpty { null })
+                    requestAvatarMetadata(netId,connection.myNick,force = true)
+                }
+                return@launch
+            }
             // Persist so the value can be re-applied on reconnect. Under the lock: the whole
             // store is written as one blob, so two saves racing would each persist a snapshot
             // taken before the other's change.
@@ -3172,16 +3183,20 @@ fun startAddNetwork() {
     private val avatarMetadataRequestedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Sparse GET for private partners/nick sheets; room members already arrive through SUB avatar. */
-    fun requestAvatarMetadata(netId: String, nick: String) {
+    fun requestAvatarMetadata(netId: String, nick: String, force: Boolean = false) {
         val profile = _state.value.networks.firstOrNull { it.id == netId } ?: return
         if (!_state.value.settings.chatZonaAvatarsEnabled || !isChatZonaNetwork(profile.host, _state.value.connections[netId]?.serverNetworkName) || !serverSupportsMetadata(netId)) return
         if (nick.isBlank() || nick.startsWith("*") || nick.any { it.isWhitespace() || it.isISOControl() }) return
         val key = "$netId::${casefoldText(netId, nick)}"
         val now = System.currentTimeMillis()
-        if (avatarMetadataRequestedAt[key]?.let { now - it < 60_000 } == true) return
+        val identity = _state.value.connections[netId]?.accountAvatars?.account(nick,_state.value.connections[netId]?.avatarCaseMapping ?: "rfc1459") ?: return
+        if (!force && avatarMetadataRequestedAt[key]?.let { now - it < 60_000 } == true) return
         if (avatarMetadataRequestedAt.size > 512) avatarMetadataRequestedAt.clear()
         avatarMetadataRequestedAt[key] = now
-        viewModelScope.launch { runCatching { runtimes[netId]?.client?.sendMetadata(nick, "GET", "avatar avatar-url") } }
+        viewModelScope.launch {
+            if (_state.value.connections[netId]?.accountAvatars?.account(nick,_state.value.connections[netId]?.avatarCaseMapping ?: "rfc1459") == identity)
+                runCatching { runtimes[netId]?.client?.sendMetadata(nick, "GET", "avatar avatar-url") }
+        }
     }
 
     /** True when the connected server keeps metadata for users (soju keeps only its own per-target keys). */

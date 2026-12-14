@@ -511,7 +511,11 @@ internal suspend fun IrcClient.handleMessageCommand(
                     msg.params.getOrNull(1)?.takeIf { it.isNotBlank() && it != "*" }
                 } else null
                 val extRealname = if (irc.hasCap("extended-join")) msg.trailing else null
-                if (irc.hasCap("extended-join")) noteUser(nick, account = extAccount ?: "*")
+                if (irc.hasCap("extended-join")) {
+                    noteUser(nick, account = extAccount ?: "*")
+                    if (!playbackHistory && !isHeuristicHistory(null,serverTimeMs,nowMs))
+                        send(IrcEvent.AccountChanged(nick,extAccount ?: "*"))
+                }
 
                 for (chan in chans) {
                     val chanHist = playbackHistory || isHeuristicHistory(chan, serverTimeMs, nowMs)

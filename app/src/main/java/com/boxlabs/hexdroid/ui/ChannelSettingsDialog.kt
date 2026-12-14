@@ -67,7 +67,15 @@ fun ChannelSettingsDialog(
     var custom by remember { mutableStateOf(prefs.events != null) }
     var events by remember { mutableStateOf(prefs.events ?: globalEvents) }
 
-    fun current() = ChannelPrefs(
+    var serviceModeration by remember { mutableStateOf(prefs.serviceModeration) }
+    var serviceNick by remember { mutableStateOf(prefs.moderationService) }
+    var templates by remember { mutableStateOf(prefs.moderationTemplates) }
+    var customize by remember { mutableStateOf(false) }
+
+    fun current() = prefs.copy(
+        serviceModeration = isChannel && serviceModeration,
+        moderationService = serviceNick.trim(),
+        moderationTemplates = templates.filterValues { it.isNotBlank() },
         muted = muted,
         highlightWords = words.split(',').map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
         events = if (isChannel && custom) events else null,
@@ -97,6 +105,27 @@ fun ChannelSettingsDialog(
                     )
                 }
                 if (isChannel) {
+                    Row(Modifier.fillMaxWidth(),verticalAlignment = Alignment.CenterVertically) {
+                        Text("Moderación mediante servicios sin @",Modifier.weight(1f))
+                        Switch(serviceModeration,{ serviceModeration = it })
+                    }
+                    Text("Usa tu acceso registrado en esta sala. El bot confirma o rechaza cada orden; no se cambia tu rango automáticamente.",
+                        style = MaterialTheme.typography.bodySmall)
+                    if (serviceModeration) {
+                        OutlinedTextField(serviceNick,{ serviceNick = it },singleLine = true,
+                            label = { Text("Bot de canales (vacío: Chan en ChatZona)") },modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { customize = !customize }) { Text("Personalizar órdenes del bot") }
+                        if (customize) {
+                            Text("Solo la orden del bot, sin /msg. Variables: {channel}, {nick}, {reason}.",
+                                style = MaterialTheme.typography.bodySmall)
+                            com.boxlabs.hexdroid.ServiceModerationAction.entries.forEach { action ->
+                                OutlinedTextField(templates[action.name].orEmpty(),
+                                    { value -> templates = templates + (action.name to value) },singleLine = true,
+                                    label = { Text(action.name) },placeholder = { Text(action.template) },
+                                    modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
                     OutlinedTextField(
                         value = words,
                         onValueChange = { words = it },

@@ -864,21 +864,24 @@ fun NetworkEditScreen(
                     modifier = Modifier.fillMaxWidth()
                 )
                 val connection = state.connections[n0.id]
-                val previewNick = if (nick == n0.nick) connection?.myNick?.takeIf { it.isNotBlank() } ?: nick else nick
-                val metadata = connection?.avatarUrls?.entries?.firstOrNull { it.key.equals(previewNick, true) }?.value
-                val chatZona = com.boxlabs.hexdroid.isChatZonaNetwork(host, connection?.serverNetworkName)
+                val previewNick = connection?.myNick?.takeIf { it.isNotBlank() } ?: nick
+                val mapping = connection?.avatarCaseMapping ?: "rfc1459"
+                val authenticated = connection?.connected == true && connection.myAccount != null
+                val changedAvatar = com.boxlabs.hexdroid.profileAvatarChanged(n0.avatarUrl,avatarUrl)
+                val resolved = if (!authenticated) null else if (changedAvatar)
+                    com.boxlabs.hexdroid.currentAccountAvatarUrl(avatarUrl)
+                else connection?.accountAvatars?.url(previewNick,mapping)
                 val downloadsAllowed = proxyType == ProxyType.NONE &&
                     state.settings.chatZonaAvatarsEnabled && (!state.settings.avatarWifiOnly || isOnWifi(androidx.compose.ui.platform.LocalContext.current))
-                LaunchedEffect(n0.id, previewNick, connection?.connected, connection?.hasUserMetadata) {
-                    if (connection?.connected == true) onRequestAvatarMetadata(n0.id, previewNick)
+                LaunchedEffect(n0.id,connection?.myAccount,connection?.connected,connection?.hasUserMetadata) {
+                    if (authenticated) onRequestAvatarMetadata(n0.id,previewNick)
                 }
-                ProfileAvatarField(avatarUrl, { avatarUrl = it },
-                    source = com.boxlabs.hexdroid.profileAvatarSource(avatarUrl, metadata, host, connection?.serverNetworkName, previewNick,
-                        legacyUrl = connection?.legacyAvatarUrls?.get(com.boxlabs.hexdroid.ircCasefold(previewNick,connection?.avatarCaseMapping ?: "rfc1459")),
-                        metadataKnown = connection?.avatarUrls?.containsKey(com.boxlabs.hexdroid.ircCasefold(previewNick,connection?.avatarCaseMapping ?: "rfc1459")) == true,
-                        legacyKnown = connection?.legacyAvatarUrls?.containsKey(com.boxlabs.hexdroid.ircCasefold(previewNick,connection?.avatarCaseMapping ?: "rfc1459")) == true,
-                        aliasUrl=connection?.avatarAliasUrls?.get(com.boxlabs.hexdroid.ircCasefold(previewNick,connection?.avatarCaseMapping ?: "rfc1459")), aliasKnown=connection?.avatarAliasUrls?.containsKey(com.boxlabs.hexdroid.ircCasefold(previewNick,connection?.avatarCaseMapping ?: "rfc1459"))==true,template=state.settings.avatarTemplate,eligible={ com.boxlabs.hexdroid.automaticAvatarAllowed(it,com.boxlabs.hexdroid.avatarTemplateHost(state.settings.avatarTemplate)) }),
-                    nick = previewNick, downloadsAllowed = downloadsAllowed, proxied = proxyType != ProxyType.NONE, scope=n0.id,configuredHost=com.boxlabs.hexdroid.avatarTemplateHost(state.settings.avatarTemplate),wifiOnly=state.settings.avatarWifiOnly)
+                ProfileAvatarField(avatarUrl,{ avatarUrl = it },source = resolved,
+                    nick = previewNick,downloadsAllowed = downloadsAllowed,proxied = proxyType != ProxyType.NONE,
+                    scope = connection?.accountAvatars?.scope(n0.id,previewNick,mapping) ?: n0.id,
+                    configuredHost = com.boxlabs.hexdroid.avatarTemplateHost(state.settings.avatarTemplate),wifiOnly = state.settings.avatarWifiOnly)
+                if (!authenticated) Text("Sin cuenta autenticada: se muestra una silueta.",style = MaterialTheme.typography.bodySmall)
+
             }
 
             CardSection(stringResource(R.string.network_section_autoconnect), visible = shown(NetEditSection.AUTOCONNECT)) {

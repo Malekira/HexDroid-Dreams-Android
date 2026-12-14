@@ -110,6 +110,7 @@ import androidx.compose.foundation.text.contextmenu.builder.TextContextMenuBuild
 import androidx.compose.foundation.text.contextmenu.builder.item
 import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -311,6 +312,7 @@ fun ChatScreen(
     onOpenSettings: () -> Unit,
     onOpenMetadata: (() -> Unit)? = null,
     onSaveContacts: ((String, List<String>, Boolean) -> Unit)? = null,
+    onSaveModerationPrefs: ((String, com.boxlabs.hexdroid.data.ChannelPrefs) -> Unit)? = null,
     onOpenScripts: () -> Unit = {},
     onOpenLogViewer: (() -> Unit)? = null,
     scriptLaunchers: List<Pair<String, String>> = emptyList(),
@@ -709,20 +711,20 @@ fun ChatScreen(
 
     // Map base nick -> display nick (including any mode prefix like @/+/%/&/~)
     // Used for rendering message prefixes like <@User>.
-    val nickDisplayByBase = remember(nicklist) {
+    val nickDisplayByBase = remember(nicklist,selConn?.avatarCaseMapping) {
         nicklist
             .asSequence()
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .associateBy(
-                keySelector = { baseNick(it).lowercase() },
+                keySelector = { com.boxlabs.hexdroid.ircCasefold(baseNick(it),selConn?.avatarCaseMapping ?: "rfc1459") },
                 valueTransform = { it }
             )
     }
 
     fun displayNick(nick: String): String {
         if (!isChannel) return nick
-        return nickDisplayByBase[nick.lowercase()] ?: nick
+        return nickDisplayByBase[com.boxlabs.hexdroid.ircCasefold(nick,selConn?.avatarCaseMapping ?: "rfc1459")] ?: nick
     }
 
     val myNick = state.connections[selNetId]?.myNick ?: state.myNick
@@ -738,7 +740,7 @@ fun ChatScreen(
         nicklist + known + queries + state.networks.firstOrNull { it.id == selNetId }?.notifyContacts.orEmpty() +
             listOfNotNull(selBufName.takeIf { isPrivateMessage },myNick.takeIf { it.isNotBlank() })
     }
-    val myDisplay = nicklist.firstOrNull { baseNick(it).equals(myNick, ignoreCase = true) }
+    val myDisplay = nicklist.firstOrNull { com.boxlabs.hexdroid.ircCasefold(baseNick(it),selConn?.avatarCaseMapping ?: "rfc1459") == com.boxlabs.hexdroid.ircCasefold(myNick,selConn?.avatarCaseMapping ?: "rfc1459") }
     val myPrefix = myDisplay?.let { nickPrefix(it) }
     /** True when our highest prefix ranks at or above the one for channel mode [mode] in PREFIX. */
     fun hasRankOf(mode: Char): Boolean {
@@ -754,6 +756,25 @@ fun ChatScreen(
     val canTopic = canEditChannelTopic(isChannel, selConn?.connected == true, myDisplay != null, isHalfOpOrAbove, buf?.modeString)
     val topicLimit = viewModel?.topicLengthLimit(selNetId) ?: 0
     val canMode  = isChannel && isOp
+    val moderationPrefs = state.channelPrefs[com.boxlabs.hexdroid.data.ChannelPrefsCodec.keyFor(selected)]
+        ?: com.boxlabs.hexdroid.data.ChannelPrefs()
+    val moderationBot = moderationPrefs.moderationService.ifBlank {
+        val network = state.networks.firstOrNull { it.id == selNetId }
+        if (network != null && com.boxlabs.hexdroid.isChatZonaNetwork(network.host,selConn?.serverNetworkName)) "Chan" else "ChanServ"
+    }
+    val canServiceModerate = isChannel && selConn?.connected == true &&
+        selConn.myAccount != null && moderationPrefs.serviceModeration
+    val moderationContext = androidx.compose.ui.platform.LocalContext.current
+    fun sendModeration(action: com.boxlabs.hexdroid.ServiceModerationAction, target: String,
+                       reason: String, direct: String, allowedDirect: Boolean) {
+        if (allowedDirect) onSend(direct)
+        else if (canServiceModerate) runCatching {
+            com.boxlabs.hexdroid.serviceModerationCommand(moderationBot,action,selBufName,target,reason,moderationPrefs.moderationTemplates)
+        }.onSuccess(onSend).onFailure {
+            Toast.makeText(moderationContext,"Revisá el bot y sus órdenes en los ajustes de esta sala",Toast.LENGTH_LONG).show()
+        }
+    }
+
     val isIrcOper = state.connections[selNetId]?.isIrcOper == true
     val selNetUnproxied = state.networks.firstOrNull { it.id == selNetId }?.proxyType ==
         com.boxlabs.hexdroid.connection.ProxyType.NONE
@@ -772,19 +793,17 @@ fun ChatScreen(
         state.settings.chatZonaAvatarsEnabled,state.settings.avatarWifiOnly,
         !state.settings.avatarWifiOnly || isOnWifi(androidx.compose.ui.platform.LocalContext.current),
         avatarProfile?.proxyType != com.boxlabs.hexdroid.connection.ProxyType.NONE)
-    val metadataAvatars: Map<String, String> = if (avatarDownloadsAllowed) {
-        (selConn?.avatarUrls ?: emptyMap()).let { urls ->
-            val own = state.profileAvatarUrls[selNetId] ?: avatarProfile?.avatarUrl
-            if (own.isNullOrBlank()) urls else urls + (com.boxlabs.hexdroid.ircCasefold(myNick,selConn?.avatarCaseMapping ?: "rfc1459") to own)
-        }
-    } else emptyMap()
+    val accountPhotos = selConn?.accountAvatars ?: com.boxlabs.hexdroid.AccountAvatarDirectory()
+    val avatarMapping = selConn?.avatarCaseMapping ?: "rfc1459"
+    val metadataAvatars: Map<String,String> = if (avatarDownloadsAllowed)
+        accountPhotos.accounts.mapNotNull { (nick,account) -> accountPhotos.photos[account]?.url()?.let { nick to it } }.toMap()
+    else emptyMap()
+    fun avatarScopeFor(nick: String): String = accountPhotos.scope(selNetId,baseNick(nick),avatarMapping)
     fun avatarFor(nick: String): String? {
         if (!avatarDownloadsAllowed || avatarProfile == null) return null
-        val key = com.boxlabs.hexdroid.ircCasefold(baseNick(nick),selConn?.avatarCaseMapping ?: "rfc1459")
-        return com.boxlabs.hexdroid.profileAvatarSource(null, metadataAvatars[key], avatarProfile.host,
-            selConn?.serverNetworkName, baseNick(nick), legacyUrl = selConn?.legacyAvatarUrls?.get(key),
-            metadataKnown = metadataAvatars.containsKey(key), legacyKnown = selConn?.legacyAvatarUrls?.containsKey(key) == true,
-            aliasUrl = selConn?.avatarAliasUrls?.get(key), aliasKnown = selConn?.avatarAliasUrls?.containsKey(key)==true, template=state.settings.avatarTemplate, eligible={ com.boxlabs.hexdroid.automaticAvatarAllowed(it,configuredAvatarHost) })
+        return accountPhotos.url(baseNick(nick),avatarMapping)?.takeIf {
+            com.boxlabs.hexdroid.automaticAvatarAllowed(it,configuredAvatarHost)
+        }
     }
     LaunchedEffect(selNetId, myNick, automaticChatZona, selConn?.hasUserMetadata) {
         if (automaticChatZona) viewModel?.requestAvatarMetadata(selNetId, myNick)
@@ -1645,12 +1664,12 @@ fun ChatScreen(
                         val avatarGap = (nickFontSp * 0.3f).dp
                         if (nickAvatar != null) {
                             AvatarThumbnail(nickAvatar, cleaned,
-                                Modifier.padding(end = avatarGap).size(avatarSize).alpha(if (isAway) 0.6f else 1f), avatarRefreshFor(cleaned), scope=selNetId, configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) {
+                                Modifier.padding(end = avatarGap).size(avatarSize).alpha(if (isAway) 0.6f else 1f), avatarRefreshFor(cleaned), scope=avatarScopeFor(cleaned), configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) {
                                 expandedAvatar = nickAvatar to cleaned
                             }
                         } else if (state.settings.showNickIcons) {
                             Box(Modifier.padding(end=avatarGap).size(avatarSize),contentAlignment=Alignment.Center) {
-                                Text(cleaned.take(2).uppercase(),style=MaterialTheme.typography.labelSmall)
+                                Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.size(avatarSize))
                             }
                         } else if (metadataAvatars.isNotEmpty() || automaticChatZona) {
                             Spacer(Modifier.width(avatarSize + avatarGap))
@@ -2144,7 +2163,7 @@ fun ChatScreen(
 
                     if (isPrivateMessage && automaticChatZona) avatarFor(selBufName)?.let { url ->
                         AvatarThumbnail(url, selBufName, Modifier.size(32.dp), avatarRefreshFor(selBufName),
-                            scope=selNetId, configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) { expandedAvatar = url to selBufName }
+                            scope=avatarScopeFor(selBufName), configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) { expandedAvatar = url to selBufName }
                     }
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -2310,7 +2329,7 @@ fun ChatScreen(
                         }
                     }
 
-                    if (isChannel && (canKick || canBan || canTopic)) {
+                    if (isChannel && (canKick || canBan || canTopic || canServiceModerate)) {
                         BarIconButton(
                             size = iconBtnSize,
                             modifier = Modifier.testTag("channel-tools-button"),
@@ -2784,7 +2803,7 @@ fun ChatScreen(
                         val readByPeer = peerReadAtMs != null && !isChannel && m.timeMs <= peerReadAtMs &&
                             !m.failed && !m.pending && m.from != null && m.from.equals(myNick, ignoreCase = true)
                         val messageAvatar = if (state.settings.chatZonaAvatarsInMessages && automaticChatZona && m.from != null && m.from != "ERROR") avatarFor(m.from) else null
-                        AvatarMessageRow(messageAvatar, m.from.orEmpty(), avatarCacheAgeMs, showAvatar=state.settings.chatZonaAvatarsInMessages && automaticChatZona && m.from!=null && m.from!="ERROR", refreshToken = avatarRefreshFor(m.from.orEmpty()), scope=selNetId, configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly,
+                        AvatarMessageRow(messageAvatar, m.from.orEmpty(), avatarCacheAgeMs, showAvatar=state.settings.chatZonaAvatarsInMessages && automaticChatZona && m.from!=null && m.from!="ERROR", refreshToken = avatarRefreshFor(m.from.orEmpty()), scope=avatarScopeFor(m.from.orEmpty()), configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly,
                             onOpen = { if (messageAvatar != null) expandedAvatar = messageAvatar to m.from.orEmpty() }) {
                         SingleMessageItem(
                             m = m,
@@ -4045,7 +4064,7 @@ fun ChatScreen(
                 }
 
                 // Kick / Ban
-                if (canKick || canBan) {
+                if (canKick || canBan || canServiceModerate) {
                     Text(stringResource(R.string.chat_mode_kick_ban), fontWeight = FontWeight.Bold)
                     OutlinedTextField(
                         value = opsNick,
@@ -4087,24 +4106,24 @@ fun ChatScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (canKick) {
+                        if (canKick || canServiceModerate) {
                             Button(
                                 onClick = {
                                     val n = opsNick.trim()
                                     if (n.isNotBlank()) {
                                         val r = opsReason.trim()
-                                        onSend(if (r.isBlank()) "/kick $selBufName $n" else "/kick $selBufName $n $r")
+                                        sendModeration(com.boxlabs.hexdroid.ServiceModerationAction.KICK,n,r,if (r.isBlank()) "/kick $selBufName $n" else "/kick $selBufName $n $r",canKick)
                                         showChanOps = false
                                     }
                                 }, modifier = Modifier.focusHighlight(RoundedCornerShape(50))
                             ) { Text(stringResource(R.string.chat_kick)) }
                         }
-                        if (canBan) {
+                        if (canBan || canServiceModerate) {
                             OutlinedButton(
                                 onClick = {
                                     val n = opsNick.trim()
                                     if (n.isNotBlank()) {
-                                        onSend("/ban $selBufName $n $opsBanType")
+                                        sendModeration(com.boxlabs.hexdroid.ServiceModerationAction.BAN,n,opsReason.trim(),"/ban $selBufName $n $opsBanType",canBan)
                                         showChanOps = false
                                     }
                                 }, modifier = Modifier.focusHighlight(RoundedCornerShape(50))
@@ -4114,7 +4133,11 @@ fun ChatScreen(
                                     val n = opsNick.trim()
                                     if (n.isNotBlank()) {
                                         val r = opsReason.trim()
-                                        onSend(if (r.isBlank()) "/kb $selBufName $n $opsBanType" else "/kb $selBufName $n $opsBanType $r")
+                                        if (canBan) onSend(if (r.isBlank()) "/kb $selBufName $n $opsBanType" else "/kb $selBufName $n $opsBanType $r")
+                                        else {
+                                            sendModeration(com.boxlabs.hexdroid.ServiceModerationAction.BAN,n,"","",false)
+                                            sendModeration(com.boxlabs.hexdroid.ServiceModerationAction.KICK,n,r,"",false)
+                                        }
                                         showChanOps = false
                                     }
                                 }, modifier = Modifier.focusHighlight(RoundedCornerShape(50))
@@ -4831,7 +4854,7 @@ fun ChatScreen(
 
     expandedAvatar?.let { (url, nick) ->
         // Closing the viewer leaves the room and any nick sheet open behind it.
-        if (avatarFor(nick) == url) AvatarViewer(url, nick, onDismiss = { expandedAvatar = null; val key=avatarRefreshKey(nick);manualAvatarRefresh[key]=(manualAvatarRefresh[key] ?: 0)+1 }, scope=selNetId)
+        if (avatarFor(nick) == url) AvatarViewer(url, nick, onDismiss = { expandedAvatar = null; val key=avatarRefreshKey(nick);manualAvatarRefresh[key]=(manualAvatarRefresh[key] ?: 0)+1 }, scope=avatarScopeFor(nick))
     }
     if (showNotifyContacts) {
         state.networks.firstOrNull { it.id == selNetId }?.let { profile ->
@@ -5205,7 +5228,7 @@ fun ChatScreen(
                         // Avatar (draft/metadata-2), gated identically to the message rows:
                         // only when image previews are on and this profile is unproxied.
                         if (sheetAvatar != null) {
-                            AvatarThumbnail(sheetAvatar, selectedNick, Modifier.size(44.dp), avatarRefreshFor(selectedNick), scope=selNetId, configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) {
+                            AvatarThumbnail(sheetAvatar, selectedNick, Modifier.size(44.dp), avatarRefreshFor(selectedNick), scope=avatarScopeFor(selectedNick), configuredHost=configuredAvatarHost, wifiOnly=state.settings.avatarWifiOnly, refreshEveryMs = avatarCacheAgeMs) {
                                 expandedAvatar = sheetAvatar to selectedNick
                             }
                         }
@@ -5269,7 +5292,7 @@ fun ChatScreen(
                         }
                     }
                     // Show mode badge if nick has a prefix (e.g. @, +)
-                    val dispNick = nickDisplayByBase[selectedNick.lowercase()]
+                    val dispNick = nickDisplayByBase[com.boxlabs.hexdroid.ircCasefold(selectedNick,selConn?.avatarCaseMapping ?: "rfc1459")]
                     val prefix = dispNick?.let { nickPrefix(it) }
                     if (prefix != null) {
                         val (badgeColor, badgeLabel) = when (prefix) {
@@ -5418,10 +5441,24 @@ fun ChatScreen(
                     }
                 )
 
+                if (isChannel && selConn?.myAccount != null) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp,vertical = 8.dp),verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Usar " + moderationBot + " sin @ en esta sala")
+                            Text("Acceso registrado. El bot verifica cada acción.",style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(moderationPrefs.serviceModeration,{ enabled ->
+                            val updated = moderationPrefs.copy(serviceModeration = enabled)
+                            if (onSaveModerationPrefs != null) onSaveModerationPrefs(selected,updated)
+                            else viewModel?.setChannelPrefs(selected,updated)
+                        },enabled = onSaveModerationPrefs != null || viewModel != null,
+                            modifier = Modifier.testTag("service-moderation-toggle"))
+                    }
+                }
                 // ── Channel privileges (ops only) ────────────────────────────
                 // Surfaces the +o/-o and +v/-v actions.
-                if (isChannel && (canMode || canKick) && !selectedNick.equals(myNick, ignoreCase = true)) {
-                    val targetPrefix = nickDisplayByBase[selectedNick.lowercase()]?.let { nickPrefix(it) }
+                if (isChannel && (canMode || canKick || canServiceModerate)) {
+                    val targetPrefix = nickDisplayByBase[com.boxlabs.hexdroid.ircCasefold(selectedNick,selConn?.avatarCaseMapping ?: "rfc1459")]?.let { nickPrefix(it) }
                     val hasOp    = targetPrefix in listOf('~', '&', '@')
                     val hasVoice = targetPrefix == '+'
 
@@ -5434,14 +5471,15 @@ fun ChatScreen(
                     )
 
                     // Op / deop
-                    if (canMode) {
+                    if (canMode || canServiceModerate) {
                         ActionRow(
                             icon = Icons.Default.Shield,
                             label = if (hasOp) stringResource(R.string.nick_deop) else stringResource(R.string.nick_op),
                             tint = if (hasOp) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                             onClick = {
                                 val sign = if (hasOp) "-o" else "+o"
-                                onSend("/mode $selBufName $sign $selectedNick")
+                                val action = if (sign == "-o") com.boxlabs.hexdroid.ServiceModerationAction.DEOP else com.boxlabs.hexdroid.ServiceModerationAction.OP
+                                sendModeration(action,selectedNick,"","/mode $selBufName $sign $selectedNick",canMode)
                                 showNickActions = false
                             }
                         )
@@ -5454,14 +5492,15 @@ fun ChatScreen(
                         tint = if (hasVoice) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.primary,
                         onClick = {
                             val sign = if (hasVoice) "-v" else "+v"
-                            onSend("/mode $selBufName $sign $selectedNick")
+                            val action = if (sign == "-v") com.boxlabs.hexdroid.ServiceModerationAction.DEVOICE else com.boxlabs.hexdroid.ServiceModerationAction.VOICE
+                            sendModeration(action,selectedNick,"","/mode $selBufName $sign $selectedNick",canKick)
                             showNickActions = false
                         }
                     )
                 }
 
                 // ── Moderation (ops only) ────────────────────────────────────
-                if (isChannel && (canKick || canBan) && !selectedNick.equals(myNick, ignoreCase = true)) {
+                if (isChannel && (canKick || canBan || canServiceModerate) && !selectedNick.equals(myNick, ignoreCase = true)) {
                     HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
                     Text(
                         stringResource(R.string.nick_moderation),

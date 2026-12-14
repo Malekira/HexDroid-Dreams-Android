@@ -97,6 +97,7 @@ internal fun IrcViewModel.dropMetadataForNick(netId: String, nick: String) {
     }
     setNetConn(netId) { st -> st.copy(
         displayNames=st.displayNames-key, nickColors=st.nickColors-key,statuses=st.statuses-key,extraMetadata=st.extraMetadata-key,
+        accountAvatars=st.accountAvatars.forget(nick,st.avatarCaseMapping),
         avatarUrls=st.avatarUrls-photoKey,avatarAliasUrls=st.avatarAliasUrls-photoKey,
         legacyAvatarUrls=st.legacyAvatarUrls-photoKey,primaryAvatarNicks=st.primaryAvatarNicks-photoKey) }
 }
@@ -114,6 +115,7 @@ internal fun IrcViewModel.withMetadataMovedForNick(st: NetConnState, from: Strin
     fun movePhoto(m: Map<String,String>): Map<String,String> = m[photoA]?.let { (m-photoA)+(photoB to it) } ?: (m-photoA)
     return st.copy(
         displayNames = move(st.displayNames),
+        accountAvatars = st.accountAvatars.rename(from,to,st.avatarCaseMapping),
         avatarUrls = movePhoto(st.avatarUrls),
         avatarAliasUrls = movePhoto(st.avatarAliasUrls),
         legacyAvatarUrls = movePhoto(st.legacyAvatarUrls),
@@ -406,6 +408,7 @@ internal fun IrcViewModel.noteWebPhoto(netId: String, nick: String, realname: St
     val key = casefoldText(netId, nick)
     if (key.isBlank()) return
     val value = webPhotoFromGecos(realname)
+    noteAccountWebAvatar(netId,nick,value)
     val old = _state.value.connections[netId]?.legacyAvatarUrls?.get(key)
     val next = value?.url ?: if (value != null) "" else null
     if (old == next) return

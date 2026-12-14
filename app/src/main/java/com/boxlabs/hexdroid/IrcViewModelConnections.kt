@@ -102,7 +102,7 @@ internal fun IrcViewModel.reapplyOwnMetadata(netId: String) {
     viewModelScope.launch {
         ensureOwnMetadataLoaded()
         val keys = ownMetadataStore[netId]?.toMap() ?: return@launch
-        keys.forEach { (k, v) -> runCatching { rt.client.setOwnMetadata(k, v) } }
+        keys.filterKeys { it != "avatar" && it != "avatar-url" }.forEach { (k, v) -> runCatching { rt.client.setOwnMetadata(k, v) } }
     }
 }
 
@@ -890,6 +890,8 @@ internal suspend fun IrcViewModel.connectNetworkInternal(netId: String, force: B
 
     // A connect started from the Networks list opens the chat screen; reconnects leave the user
     // where they are. The buffer is only selected when none is.
+    RemoteBitmaps.invalidateScope(netId)
+    val withdrawnAvatars = withContext(Dispatchers.IO) { avatarWithdrawals.seed(netId) }
     val connectingStatus = appContext.getString(R.string.vm_status_connecting)
     _state.update { cur ->
         val preservedListModes = cur.connections[netId]?.listModes ?: NetConnState().listModes
@@ -898,6 +900,7 @@ internal suspend fun IrcViewModel.connectNetworkInternal(netId: String, force: B
                 connections = cur.connections + (netId to NetConnState(
                     connected = false,
                     connecting = true,
+                    accountAvatars = AccountAvatarDirectory(photos = withdrawnAvatars),
                     status = connectingStatus,
                     myNick = cfg.nick,
                     listModes = preservedListModes

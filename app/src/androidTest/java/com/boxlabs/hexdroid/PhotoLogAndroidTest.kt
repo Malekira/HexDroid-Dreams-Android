@@ -51,7 +51,7 @@ class PhotoLogAndroidTest {
             assertNull(old.await())
             assertEquals(Color.BLUE,RemoteBitmaps.cached(url)!!.getPixel(0,0))
             assertTrue(connections[0].url.query.contains("v=announced"))
-            assertFalse(connections[1].url.query.contains("announced"))
+            assertEquals(connections[0].url.query,connections[1].url.query)
             assertEquals("no-cache",connections[1].getRequestProperty("Cache-Control"))
             RemoteBitmaps.fetch(url)
             assertEquals(2,connections.size)

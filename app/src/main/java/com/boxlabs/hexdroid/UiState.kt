@@ -476,6 +476,7 @@ data class NetConnState(
      */
     val displayNames: Map<String, String> = emptyMap(),
     /** draft/metadata-2 avatar URLs, keyed by lowercased nick or channel. */
+    val accountAvatars: AccountAvatarDirectory = AccountAvatarDirectory(),
     val avatarUrls: Map<String, String> = emptyMap(),
     val avatarAliasUrls: Map<String, String> = emptyMap(),
     val avatarCaseMapping: String = "rfc1459",

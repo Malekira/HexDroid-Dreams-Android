@@ -476,7 +476,7 @@ internal fun IrcClient.buildNumericHandlers(
         // Params depend on the %fields requested. With %tuhsnfar,42:
         //   <me> 42 <ident> <host> <server> <nick> <flags> <account> :<realname>
         //   The query type (42) is in params[1]; we skip this numeric if it doesn't match ours.
-        "354" to handler@{ msg, _, _, _ ->
+        "354" to handler@{ msg, _, playback, _ ->
             val parameters=msg.allParams.drop(1)
             val request=currentWhox(parameters)
             val spec=request?.photoFields ?: if(parameters.firstOrNull()=="42") WhoxPhotoFields.fromLine("WHO * %tuhsnfar,42") else null
@@ -485,7 +485,8 @@ internal fun IrcClient.buildNumericHandlers(
             if(nick!=null && fields!=null) {
                 val ident=fields['u'].orEmpty();val host=fields['h'].orEmpty();val flags=fields['f']
                 val account=fields['a']?.takeIf { it!="0" && it!="*" }
-                if(ident.isNotBlank() && host.isNotBlank()) noteUser(nick,ident,host,account ?: "*")
+                if(ident.isNotBlank() && host.isNotBlank()) noteUser(nick,ident,host,if (fields.containsKey('a')) account ?: "*" else null)
+                if (!playback && fields.containsKey('a')) send(IrcEvent.AccountChanged(nick,account ?: "*"))
                 send(IrcEvent.WhoxReply(nick,ident,host,account,
                     flags?.firstOrNull { it=='H' || it=='G' }?.let { it=='G' },
                     botModeChar?.let { flags?.contains(it)==true } ?: false,fields['r'],flags?.contains('*')))

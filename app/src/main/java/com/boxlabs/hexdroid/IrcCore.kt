@@ -2758,6 +2758,22 @@ class IrcClient(val config: IrcConfig) {
 
 				val isHistory = playbackHistory || isHeuristicHistory(null, serverTimeMs, nowMs) // Target will be set per-event
 
+                if (!isHistory) {
+                    val sender = msg.prefix?.substringBefore('!')?.takeIf { msg.prefix?.contains('!') == true }
+                    if (sender != null && msg.tags.containsKey("account")) send(IrcEvent.AccountChanged(sender,msg.tags["account"] ?: "*"))
+                    if (msg.command == "760") {
+                        val params = msg.allParams
+                        val metadataNick = params.getOrNull(1)
+                        val metadataKey = params.getOrNull(2)?.lowercase(Locale.ROOT)
+                        if (metadataNick != null && metadataKey in setOf("avatar","avatar-url"))
+                            send(IrcEvent.MetadataChanged(metadataNick,metadataKey!!,params.getOrNull(3),params.getOrNull(4)))
+                    }
+                    if (msg.command == "330") {
+                        val accountNick = msg.params.getOrNull(1)
+                        val account = msg.params.getOrNull(2)
+                        if (accountNick != null && account != null) send(IrcEvent.AccountChanged(accountNick,account))
+                    }
+                }
                 emitNumericOutput(this, msg)
 
 				if (msg.command.length == 3 && msg.command.all { it.isDigit() }) {

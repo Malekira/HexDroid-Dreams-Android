@@ -69,21 +69,22 @@ class Dreams109UiTest {
         val id = "avatar-demo"
         val key = "$id::DemoNick01"
         val profile = SettingsRepository(context).defaultNetworks().first().copy(id = id, host = "irc.chatzona.org", proxyType = ProxyType.NONE)
+        val published = "https://chat-avatars.chateagratis.net/avatar/Chat/AccountOwner/current.png"
         val msg = UiMessage(1, System.currentTimeMillis(), "DemoNick01", "Mensaje de prueba")
         var state by mutableStateOf(UiState(networks = listOf(profile), activeNetworkId = id, selectedBuffer = key,
             buffers = mapOf(key to UiBuffer("DemoNick01", log = BufferLog(messages = persistentListOf(msg)))),
-            connections = mapOf(id to NetConnState(myNick = "OwnDemoNick")), showBufferList = false, showNickList = false,
+            connections = mapOf(id to NetConnState(connected = true,myNick = "OwnDemoNick",myAccount = "own",accountAvatars = AccountAvatarDirectory().bind("DemoNick01","account","rfc1459").metadata("DemoNick01","avatar",published,"rfc1459"))), showBufferList = false, showNickList = false,
             settings = UiSettings(chatZonaAvatarsEnabled = true, chatZonaAvatarsInMessages = true, imagePreviewsEnabled = true, imagePreviewsWifiOnly = false)))
         val urls = CopyOnWriteArrayList<String>()
         val image = Bitmap.createBitmap(4, 4, Bitmap.Config.ARGB_8888).asImageBitmap()
         val loader: suspend (String, Long) -> androidx.compose.ui.graphics.ImageBitmap? = { url, _ -> urls += url; image }
         compose.setContent { CompositionLocalProvider(LocalAvatarLoader provides loader) { HexDroidIRCTheme { Chat(state) } } }
         compose.onAllNodesWithTag("avatar-DemoNick01").assertCountEquals(2)
-        compose.waitUntil(5_000) { urls.any { it == "https://chat-avatars.chateagratis.net/avatar/Chat/DemoNick01.png" } }
+        compose.waitUntil(5_000) { urls.any { it == published } }
         compose.runOnIdle { state = state.copy(settings = state.settings.copy(chatZonaAvatarsInMessages = false)) }
         compose.onAllNodesWithTag("avatar-DemoNick01").assertCountEquals(1)
         val custom = "https://chat-avatars.chateagratis.net/custom.jpg"
-        compose.runOnIdle { state = state.copy(connections = mapOf(id to NetConnState(myNick = "OwnDemoNick", avatarUrls = mapOf("demonick01" to custom)))) }
+        compose.runOnIdle { state = state.copy(connections = mapOf(id to NetConnState(connected = true,myNick = "OwnDemoNick",myAccount = "own",accountAvatars = AccountAvatarDirectory().bind("DemoNick01","account","rfc1459").metadata("DemoNick01","avatar",custom,"rfc1459")))) }
         compose.waitUntil(5_000) { urls.contains(custom) }
         compose.runOnIdle { state = state.copy(settings = state.settings.copy(chatZonaAvatarsEnabled = false, imagePreviewsEnabled = true)) }
         compose.onAllNodesWithTag("avatar-DemoNick01").assertCountEquals(0)
