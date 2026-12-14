@@ -115,16 +115,17 @@ class Dreams107StorageTest {
             main { vm.startEditNetwork(net.id) }
             until { vm.state.value.editingNetwork?.id == net.id }
             main { vm.saveEditingNetwork(vm.state.value.editingNetwork!!.copy(avatarUrl = url), null, false) }
-            until { vm.state.value.profileAvatarUrls[net.id] == url && vm.state.value.networks.first().avatarUrl == url }
+            until { vm.state.value.networks.first().avatarUrl == url }
+            assertNull(vm.state.value.connections[net.id]?.accountAvatars?.url(net.nick,"rfc1459"))
             main { vm.exportBackup(Uri.fromFile(file), null, false) }
             until { vm.state.value.backupMessage != null }
             assertFalse(vm.state.value.backupIsError)
             main { vm.saveEditingNetwork(vm.state.value.networks.single().copy(avatarUrl = other), null, false) }
-            until { vm.state.value.profileAvatarUrls[net.id] == other }
+            until { vm.state.value.networks.first().avatarUrl == other }
             main { vm.clearBackupMessage(); vm.importBackup(Uri.fromFile(file)) }
             until { vm.state.value.backupMessage != null }
             assertFalse(vm.state.value.backupIsError)
-            assertEquals(url, vm.state.value.profileAvatarUrls[net.id])
+            assertNull(vm.state.value.connections[net.id]?.accountAvatars?.url(net.nick,"rfc1459"))
             assertEquals(url, repo.networksFlow.first().single().avatarUrl)
         } finally {
             if (created) main { store.clear(); vm.privateRequests.close(); vm.historyArchive.close() }

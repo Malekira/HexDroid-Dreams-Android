@@ -19,7 +19,7 @@ internal fun serviceModerationCommand(bot: String, action: ServiceModerationActi
     val template = templates[action.name]?.takeIf { it.isNotBlank() } ?: action.template
     require(template.length <= 320 && template.none { it.isISOControl() } && !template.startsWith('/'))
     require("{channel}" in template && "{nick}" in template)
-    require(Regex("\\{[^}]*}").findAll(template).all { it.value in setOf("{channel}","{nick}","{reason}") })
+    require(Regex("\\{[^}]*\\}").findAll(template).all { it.value in setOf("{channel}","{nick}","{reason}") })
     val command = template.replace("{channel}",channel).replace("{nick}",target)
         .replace("{reason}",safeAutomaticText(reason)).trim()
     require(command.toByteArray(Charsets.UTF_8).size + bot.toByteArray(Charsets.UTF_8).size <= 450)

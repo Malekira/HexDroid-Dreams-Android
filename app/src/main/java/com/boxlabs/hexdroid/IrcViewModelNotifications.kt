@@ -281,6 +281,7 @@ fun IrcViewModel.onPushEndpointChanged() {
  */
 internal fun IrcViewModel.launchNotificationAvatarSync() {
     viewModelScope.launch {
+        var hadPhotos = false
         _state.map { st ->
             val host=avatarTemplateHost(st.settings.avatarTemplate)
             val blocked=!st.settings.chatZonaAvatarsEnabled ||
@@ -298,7 +299,8 @@ internal fun IrcViewModel.launchNotificationAvatarSync() {
             NotificationAvatarPolicy(urls,host,st.settings.avatarWifiOnly,st.connections.mapValues { it.value.avatarCaseMapping },scopes)
         }.flowOn(kotlinx.coroutines.Dispatchers.Default).distinctUntilChanged().collect { policy ->
             Avatars.setAllowedUrls(policy.urls,policy.urls.keys.associateWith { policy.host },policy.mappings,policy.wifiOnly,policy.scopes)
-            notifier.refreshAvatarPeople()
+            if (hadPhotos || policy.urls.isNotEmpty()) notifier.refreshAvatarPeople()
+            hadPhotos = policy.urls.isNotEmpty()
         }
     }
 }

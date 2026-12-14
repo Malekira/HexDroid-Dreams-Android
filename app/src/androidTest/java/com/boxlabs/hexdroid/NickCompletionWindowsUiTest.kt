@@ -151,6 +151,7 @@ class NickCompletionWindowsUiTest {
     }
 
     @Test fun registeredRoomControlsUseChanWithoutGivingTheCallerAnOperatorMode() {
+        assertEquals("/msg Chan OP #demo Alice",serviceModerationCommand("Chan",ServiceModerationAction.OP,"#demo","Alice"))
         fixture(tabs = false)
         val room = first + "::#demo"
         state = state.copy(showBufferList = false,showNickList = true,
