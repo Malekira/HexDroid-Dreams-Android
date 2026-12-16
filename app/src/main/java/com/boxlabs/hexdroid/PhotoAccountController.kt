@@ -131,7 +131,9 @@ internal class PhotoAccountController(
         }
     }
     private fun run(s: PhotoAccountSnapshot,action: suspend (PhotoAccountSnapshot)->Unit) {
-        if (jobs[s.network]?.isActive==true) { message(s.network,"Ya hay una operación de foto en curso.");return }
+        if (jobs[s.network]?.isActive==true || challenge?.snapshot?.network==s.network) {
+            message(s.network,"Ya hay una operación de foto en curso.");return
+        }
         update(s) { it.copy(busy=true,message="Actualizando la foto de la cuenta…") }
         val job=vm.viewModelScope.launch(start=CoroutineStart.LAZY) {
             try {

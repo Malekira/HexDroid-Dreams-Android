@@ -110,11 +110,18 @@ class PhotoAccountAndroidTest {
     }
     @Test fun wrongAccountAndWrongStateNeverBindTheSessionOrPublishAPhoto()=runBlocking {
         withPhotoFixture { f ->
-            withContext(Dispatchers.Main) {
-                val request=f.controller.beginLogin(f.net)!!
-                f.controller.finishLogin(request.getStringExtra("state")+"bad",f.token)
+            withContext(Dispatchers.IO) { f.store.setPhotoAccountToken(f.identity,f.token) }
+            val request=withContext(Dispatchers.Main) {
+                val pending=f.controller.beginLogin(f.net)!!
+                f.controller.refresh(f.net)
+                pending
             }
+            delay(150)
             assertTrue(f.transport.requests.isEmpty())
+            assertTrue(f.controller.state.value[f.net]?.busy==true)
+            withContext(Dispatchers.Main) { f.controller.finishLogin(request.getStringExtra("state")+"bad",f.token) }
+            assertEquals(f.token,withContext(Dispatchers.IO) { f.store.getPhotoAccountToken(f.identity) })
+            withContext(Dispatchers.IO) { f.store.clearPhotoAccountToken(f.identity) }
             f.transport.name="OtherAccount"
             withContext(Dispatchers.Main) {
                 val request=f.controller.beginLogin(f.net)!!
