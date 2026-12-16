@@ -146,8 +146,11 @@ internal class PhotoAccountController(
                 if (runCatching { verify(s) }.isSuccess)
                     update(s) { it.copy(message=if (e is PhotoAccountError) e.message.orEmpty() else "No se pudo actualizar la foto.") }
             } finally {
-                if (jobs[s.network]===coroutineContext[Job] && mutable.value[s.network]?.identity==s.identity)
-                    update(s) { it.copy(busy=false) }
+                if (jobs[s.network]===coroutineContext[Job]) {
+                    // A completed lazy coroutine can retain its action/photo bitmap.
+                    jobs.remove(s.network)
+                    if (mutable.value[s.network]?.identity==s.identity) update(s) { it.copy(busy=false) }
+                }
             }
         }
         jobs[s.network]=job
