@@ -32,6 +32,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
     when (ev) {
         // IrcClient already updates its user/host cache. Keep ident/vhost chatter silent.
         is IrcEvent.Chghost -> Unit
+        is IrcEvent.AccountAvatarHint -> noteServiceAccountAvatar(netId, ev)
 
         // IRCv3 ACCOUNT: services account login/logout notification.
         is IrcEvent.AccountChanged -> {
@@ -41,6 +42,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
             val isMe = casefoldText(netId, ev.nick) == casefoldText(netId, myNick)
             if (isMe) {
                 val acct = ev.account.takeIf { it != "*" && it != "0" && it.isNotBlank() }
+                if (acct == null) serviceAccountAvatars.remove(netId)
                 val changed = _state.value.connections[netId]?.myAccount != acct
                 setNetConn(netId) { it.copy(myAccount = acct) }
                 if (changed && acct != null) onChatZonaAccount(netId)

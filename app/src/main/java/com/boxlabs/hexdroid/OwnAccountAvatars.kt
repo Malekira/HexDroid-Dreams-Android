@@ -101,6 +101,10 @@ internal fun IrcViewModel.noteOwnAccountAvatarPublication(net: String, key: Stri
     val client = runtimes[net]?.client
     if (absent) {
         if (client == null || !serverSupportsMetadata(net)) return
+        // ChatZona supplies the current account photo after login. A saved local URL
+        // must not be re-published ahead of that service response on reconnect.
+        val host = _state.value.networks.firstOrNull { it.id == net }?.host.orEmpty()
+        if (isChatZonaHost(host)) return
         val snapshot = ownAvatarMissingKeys[identity] ?: return
         if (snapshot.first !== client) return
         val missing = snapshot.second + key

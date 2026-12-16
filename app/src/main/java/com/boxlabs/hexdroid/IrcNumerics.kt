@@ -134,8 +134,8 @@ internal fun IrcClient.buildNumericHandlers(
             // (only servers advertising `before-connect` accept METADATA that early).
             // takeMetadataSubLine() self-guards, so this is a no-op when it already went out.
             sessionRef?.markRegistered()
-            if (sessionRef?.sojuMetadata != true || bouncerNetId != null) {
-                sessionRef?.takeMetadataSubLine()?.let { writeLine(it); if (sessionRef?.sojuMetadata != true) writeLine("METADATA * GET avatar avatar-url") }
+            if (sessionRef?.userMetadata == true || bouncerNetId != null) {
+                sessionRef?.takeMetadataSubLine()?.let { writeLine(it); if (sessionRef?.userMetadata == true) writeLine("METADATA * GET avatar avatar-url") }
             }
             // Stored away message: already sent during registration under draft/pre-away, else now.
             if (sessionRef?.preAwaySent != true) {
@@ -319,7 +319,7 @@ internal fun IrcClient.buildNumericHandlers(
             ))
             // soju lists per-target metadata only once the connection is bound, which
             // BOUNCER_NETID announces after RPL_WELCOME.
-            if (registered && bouncerNetId != null) sessionRef?.takeMetadataSubLine()?.let { writeLine(it); if (sessionRef?.sojuMetadata != true) writeLine("METADATA * GET avatar avatar-url") }
+            if (registered && bouncerNetId != null) sessionRef?.takeMetadataSubLine()?.let { writeLine(it); if (sessionRef?.userMetadata == true) writeLine("METADATA * GET avatar avatar-url") }
             if (vapidBecameReady) {
                 vapidBecameReady = false
                 vapidPublicKey?.let { send(IrcEvent.WebPushVapidReady(it)) }
