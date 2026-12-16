@@ -99,6 +99,7 @@ internal fun IrcViewModel.handleServerEvent(netId: String, ev: IrcEvent) {
                     }
                     is IrcEvent.Disconnected -> {
                         serviceAccountAvatars.remove(netId)
+                        photoAccounts.onDisconnected(netId)
                         chatZonaRuns.remove(netId)
                         notifySubscriptions.remove(netId)
                         notifySubscriptionClients.remove(netId)

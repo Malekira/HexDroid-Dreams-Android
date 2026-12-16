@@ -57,6 +57,11 @@ class HexDroidApp : Application() {
     @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
     override fun onCreate() {
         super.onCreate()
+        // The isolated OAuth window must never start another IRC engine or DataStore.
+        val processName = if (android.os.Build.VERSION.SDK_INT >= 28) Application.getProcessName()
+            else (getSystemService(ACTIVITY_SERVICE) as? android.app.ActivityManager)
+                ?.runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName.orEmpty()
+        if (processName.endsWith(":photoLogin")) return
         repo = SettingsRepository(applicationContext)
 
         // Smart selection off: the platform TextClassifier throws on some selection ranges (block
