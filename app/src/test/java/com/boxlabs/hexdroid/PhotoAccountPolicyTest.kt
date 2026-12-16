@@ -30,6 +30,11 @@ class PhotoAccountPolicyTest {
         assertFalse(photoLoginNavigation("file:///sdcard/photo"))
         assertFalse(photoLoginNavigation("http://login.chateagratis.net/login"))
         assertFalse(photoLoginNavigation("https://127.0.0.1/login"))
+        assertTrue(photoLoginSubframe("https://challenges.cloudflare.com/widget"))
+        assertFalse(photoLoginNavigation("https://challenges.cloudflare.com/widget"))
+        assertFalse(photoLoginSubframe("file:///sdcard/private"))
+        assertFalse(photoLoginSubframe("intent://other-app"))
+        assertFalse(photoLoginSubframe("http://insecure.example/frame"))
         assertFalse(photoLoginNavigation("https://login.chateagratis.net:8443/login"))
     }
     @Test fun cropKeepsSquareProportionsAndRejectsInvalidGeometry() {

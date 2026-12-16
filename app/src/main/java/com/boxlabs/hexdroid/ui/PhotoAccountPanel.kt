@@ -84,9 +84,11 @@ internal fun PhotoAccountPanel(networkId: String,viewModel: IrcViewModel,
         }
         TextButton(enabled=ready && linked && !status.busy && !preparing,
             modifier=Modifier.testTag("photo-account-change"),onClick={
-                runCatching { controller.snapshot(networkId) }.onSuccess {
-                    pickingFor=it;choose.launch("image/*")
-                }.onFailure { controller.message(networkId,it.message.orEmpty()) }
+                runCatching {
+                    pickingFor=controller.snapshot(networkId)
+                    choose.launch("image/*")
+                }.onFailure { controller.message(networkId,if (it is PhotoAccountError) it.message.orEmpty()
+                    else "No se pudo abrir el selector de fotos.") }
             }) { Text("Cambiar foto…") }
         if (!ready) Text(if (profile.proxyType!=ProxyType.NONE) "Acceso web desactivado mientras usás proxy."
             else "Conectate e identificá tu cuenta IRC primero.",style=MaterialTheme.typography.bodySmall)
@@ -122,7 +124,7 @@ internal fun PhotoAccountPanel(networkId: String,viewModel: IrcViewModel,
                 }
             },confirmButton={
                 TextButton(enabled=!status.busy,modifier=Modifier.testTag("photo-account-upload"),onClick={
-                    uploadRevision=status.revision;controller.upload(photo,zoom,horizontal,vertical)
+                    if (controller.upload(photo,zoom,horizontal,vertical)) uploadRevision=status.revision
                 }) { Text("Guardar foto") }
             },dismissButton={
                 TextButton(enabled=!status.busy,onClick={ prepared=null;uploadRevision=null }) { Text("Cancelar") }

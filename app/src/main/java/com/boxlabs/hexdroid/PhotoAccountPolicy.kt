@@ -51,3 +51,9 @@ internal fun photoCropRect(width: Int,height: Int,zoom: Float,x: Float,y: Float)
     val side=(minOf(width,height)/zoom).toInt().coerceAtLeast(1)
     return PhotoCropRect(((width-side)*x).toInt(),((height-side)*y).toInt(),side)
 }
+
+/** Verification widgets may use HTTPS subframes; they cannot navigate the login window. */
+internal fun photoLoginSubframe(value: String): Boolean = runCatching {
+    val uri=URI(value)
+    uri.scheme in setOf("https","data","blob") || value=="about:blank"
+}.getOrDefault(false)

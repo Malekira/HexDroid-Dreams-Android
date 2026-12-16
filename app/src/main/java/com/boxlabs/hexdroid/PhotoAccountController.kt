@@ -184,8 +184,9 @@ internal class PhotoAccountController(
         try { verify(s) } catch (e: Exception) { bitmap.recycle();throw e }
         return PreparedAccountPhoto(s,bitmap)
     }
-    fun upload(photo: PreparedAccountPhoto,zoom: Float,x: Float,y: Float) {
+    fun upload(photo: PreparedAccountPhoto,zoom: Float,x: Float,y: Float): Boolean {
         val s=photo.snapshot
+        if (jobs[s.network]?.isActive==true) { message(s.network,"Ya hay una operación de foto en curso.");return false }
         run(s) {
             val token=withContext(Dispatchers.IO) { tokens.read(s.identity) } ?: throw PhotoAccountExpired()
             val profile=withContext(Dispatchers.IO) { service.account(token) }
@@ -200,6 +201,7 @@ internal class PhotoAccountController(
             val current=withContext(Dispatchers.IO) { service.account(token) }
             verifyProfile(s,current);publish(s,current)
         }
+        return true
     }
     fun onAccountConfirmed(net: String) {
         val s=runCatching { snapshot(net) }.getOrNull() ?: return

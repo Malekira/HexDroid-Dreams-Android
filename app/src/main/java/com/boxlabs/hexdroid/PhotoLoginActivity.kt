@@ -68,7 +68,9 @@ class PhotoLoginActivity: ComponentActivity() {
             return !photoLoginNavigation(url)
         }
         browser.webViewClient=object: WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean = navigate(request.url.toString())
+            override fun shouldOverrideUrlLoading(view: WebView,request: WebResourceRequest): Boolean =
+                if (request.isForMainFrame) navigate(request.url.toString())
+                else !photoLoginSubframe(request.url.toString())
             override fun onPageStarted(view: WebView,url: String,favicon: android.graphics.Bitmap?) {
                 if (navigate(url)) view.stopLoading()
             }
