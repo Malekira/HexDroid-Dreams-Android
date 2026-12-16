@@ -505,6 +505,7 @@ class IrcViewModel(
     internal val ownAvatarChoices = java.util.concurrent.ConcurrentHashMap<String,OwnAccountAvatar>()
     internal val ownAvatarChoiceLock = Mutex()
     internal val avatarRestoreClients = java.util.concurrent.ConcurrentHashMap<String,IrcClient>()
+    internal val ownAvatarMissingKeys = java.util.concurrent.ConcurrentHashMap<String,Pair<IrcClient?,Set<String>>>()
     internal val ownMetadataStore: MutableMap<String, MutableMap<String, String>> =
         java.util.concurrent.ConcurrentHashMap()
     internal var ownMetadataLoaded = false

@@ -38,11 +38,11 @@ class OwnAccountAvatarAndroidTest {
             withContext(Dispatchers.Main) { holder.clear() }
             client = null; peer = null; collector = null
         }
-        suspend fun connect(nick: String) {
+        suspend fun connect(nick: String, publishedAlias: String? = null) {
             holder = ViewModelStore()
             withContext(Dispatchers.Main) { vm = IrcViewModel(repo,context); holder.put("own",vm) }
             withTimeout(10000) { vm.state.first { it.settingsLoaded && it.networks.any { p -> p.id == net.id } } }
-            val server = Peer(); peer = server
+            val server = Peer(publishedAlias); peer = server
             val active = IrcClient(IrcConfig(host = "127.0.0.1",port = server.port,useTls = false,
                 allowInvalidCerts = false,nick = nick,altNick = null,username = "u",realname = "Normal name",isBouncer = true))
             client = active
@@ -78,9 +78,16 @@ class OwnAccountAvatarAndroidTest {
             until { vm.state.value.connections[net.id]?.accountAvatars?.url("AnotherVisibleNick","rfc1459") == url }
             assertEquals(url,vm.state.value.connections.getValue(net.id).ownMetadata["avatar"])
             assertFalse(peer!!.lines.any { it.startsWith("WHOIS ") })
-            peer!!.send(":srv METADATA AnotherVisibleNick avatar * :")
+            closeSession()
+
+            val newer = url.replace("current.png","newer.png")
+            connect("PublishedNick",publishedAlias = newer)
+            until { vm.state.value.connections[net.id]?.accountAvatars?.url("PublishedNick","rfc1459") == newer }
+            until { disk.read(identity)?.url == newer }
+            assertFalse(peer!!.lines.any { it == "METADATA * SET avatar :" + url })
+            peer!!.send(":srv METADATA PublishedNick avatar-url * :")
             until { disk.read(identity)?.url == "" }
-            assertNull(vm.state.value.connections.getValue(net.id).accountAvatars.url("AnotherVisibleNick","rfc1459"))
+            assertNull(vm.state.value.connections.getValue(net.id).accountAvatars.url("PublishedNick","rfc1459"))
             closeSession()
 
             connect("LastVisibleNick")
@@ -96,7 +103,7 @@ class OwnAccountAvatarAndroidTest {
         }
     }
 
-    private class Peer : AutoCloseable {
+    private class Peer(private val publishedAlias: String? = null) : AutoCloseable {
         private val server = ServerSocket(0,50,InetAddress.getByName("127.0.0.1"))
         val port get() = server.localPort
         val lines = CopyOnWriteArrayList<String>()
@@ -122,7 +129,7 @@ class OwnAccountAvatarAndroidTest {
                             line.startsWith("METADATA ") && " GET " in line -> {
                                 val target = line.split(' ')[1]
                                 for (key in line.substringAfter(" GET ").split(' ')) {
-                                    val value = if (key == "avatar") avatar else null
+                                    val value = if (key == "avatar") avatar else if (key == "avatar-url") publishedAlias else null
                                     if (value == null) send(":srv 766 " + nick + " " + target + " " + key + " :key not set")
                                     else send(":srv 761 " + nick + " " + target + " " + key + " * :" + value)
                                 }

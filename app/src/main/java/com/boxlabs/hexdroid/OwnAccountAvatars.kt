@@ -65,6 +65,7 @@ internal fun IrcViewModel.restoreOwnAccountAvatar(net: String, account: String) 
                     avatarRevision = current.avatarRevision + 1)
             }
         }
+        ownAvatarMissingKeys[identity] = client to emptySet()
         requestAvatarMetadata(net,_state.value.connections[net]?.myNick ?: return@launch,force = true)
     }
 }
@@ -97,24 +98,41 @@ internal fun IrcViewModel.noteOwnAccountAvatarPublication(net: String, key: Stri
     val account = conn.accountAvatars.account(conn.myNick,conn.avatarCaseMapping) ?: return
     val identity = ownAvatarIdentity(net,account)
     val selected = ownAvatarChoices[identity] ?: return
-    if (key != selected.key) return
+    val client = runtimes[net]?.client
     if (absent) {
-        val client = runtimes[net]?.client ?: return
-        if (selected.url.isEmpty() || !serverSupportsMetadata(net) || avatarRestoreClients[identity] === client) return
-        // Do not re-publish over a newer live value or an explicit removal.
-        if (conn.accountAvatars.photos[account]?.values?.containsKey(key) == true) return
+        if (client == null || !serverSupportsMetadata(net)) return
+        val snapshot = ownAvatarMissingKeys[identity] ?: return
+        if (snapshot.first !== client) return
+        val missing = snapshot.second + key
+        ownAvatarMissingKeys[identity] = client to missing
+        if (!missing.containsAll(setOf("avatar","avatar-url")) ||
+            selected.url.isEmpty() || avatarRestoreClients[identity] === client) return
+        val photo = conn.accountAvatars.photos[account] ?: AccountAvatarPhoto()
+        val published = AccountAvatarPhoto(photo.values - "saved-avatar")
+        if (published.url() != null || published.blocksFallback() || photo.values.containsKey(selected.key)) return
         avatarRestoreClients[identity] = client
         viewModelScope.launch {
             val current = _state.value.connections[net] ?: return@launch
             if (runtimes[net]?.client !== client || current.accountAvatars.account(current.myNick,current.avatarCaseMapping) != account) return@launch
-            runCatching { client.setOwnMetadata(key,selected.url) }
+            runCatching { client.setOwnMetadata(selected.key,selected.url) }
             requestAvatarMetadata(net,current.myNick,force = true)
         }
         return
     }
+    ownAvatarMissingKeys[identity]?.takeIf { it.first === client }?.let {
+        ownAvatarMissingKeys[identity] = client to (it.second - key)
+    }
     val url = if (value.isNullOrBlank()) "" else currentAccountAvatarUrl(value) ?: return
-    val next = OwnAccountAvatar(key,url)
+    val evaluated = (conn.accountAvatars.photos[account] ?: AccountAvatarPhoto()).metadata(key,url)
+    // Follow the preferred live publication, including avatar-url. A lower-priority
+    // removal must not erase a still-valid primary avatar.
+    val next = when {
+        url.isNotEmpty() && evaluated.url() == url -> selected.copy(url = url)
+        url.isEmpty() && evaluated.blocksFallback() -> selected.copy(url = "")
+        else -> return
+    }
     if (next == selected) return
+    setNetConn(net) { it.copy(ownMetadata = it.ownMetadata + (selected.key to next.url)) }
     ownAvatarChoices[identity] = next
     viewModelScope.launch {
         ownAvatarChoiceLock.withLock { withContext(Dispatchers.IO) { ownAccountAvatars.write(identity,next) } }
