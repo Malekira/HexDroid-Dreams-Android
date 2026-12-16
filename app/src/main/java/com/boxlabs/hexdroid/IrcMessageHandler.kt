@@ -36,7 +36,7 @@ internal suspend fun IrcClient.handleMessageCommand(
 ) {
     with(out) {
         // Validate the original IRC recipient before private-buffer normalization.
-        if (msg.command.uppercase(Locale.ROOT) in setOf("PRIVMSG", "NOTICE")) {
+        if (msg.command.equals("PRIVMSG", true)) {
             val body = msg.trailing ?: msg.params.getOrNull(1).orEmpty()
             val trustedService = isChatZonaHost(config.host) &&
                 msg.prefixNick().equals("Nick", true) &&
