@@ -283,27 +283,27 @@ internal fun IrcViewModel.launchNotificationAvatarSync() {
     viewModelScope.launch {
         var hadPhotos = false
         _state.map { st ->
-            val host=avatarTemplateHost(st.settings.avatarTemplate)
+            val hosts = st.networks.associate { it.id to networkAvatarAllowedHost(it.host,st.settings.avatarTemplate) }
             val blocked=!st.settings.chatZonaAvatarsEnabled ||
                 (st.settings.avatarWifiOnly && !com.boxlabs.hexdroid.ui.isOnWifi(appContext))
             val urls=if(blocked) emptyMap() else st.networks.mapNotNull { net ->
                 val conn = st.connections[net.id] ?: return@mapNotNull null
-                val values = conn?.accountAvatars?.accounts?.mapNotNull { (nick,account) ->
-                    conn.accountAvatars.photos[account]?.url()?.takeIf { automaticAvatarAllowed(it,host) }?.let { nick to it }
-                }?.toMap()
+                val values = conn.accountAvatars.accounts.mapNotNull { (nick,_) ->
+                    conn.accountAvatars.url(nick,conn.avatarCaseMapping)?.takeIf { automaticAvatarAllowed(it,hosts[net.id]) }?.let { nick to it }
+                }.toMap()
                 if(net.proxyType!=ProxyType.NONE || values.isNullOrEmpty()) null else net.id to values
             }.toMap()
             val scopes = st.connections.mapValues { (net,conn) -> conn.accountAvatars.accounts.mapValues { (nick,_) ->
                 conn.accountAvatars.scope(net,nick,conn.avatarCaseMapping)
             } }
-            NotificationAvatarPolicy(urls,host,st.settings.avatarWifiOnly,st.connections.mapValues { it.value.avatarCaseMapping },scopes)
+            NotificationAvatarPolicy(urls,hosts,st.settings.avatarWifiOnly,st.connections.mapValues { it.value.avatarCaseMapping },scopes)
         }.flowOn(kotlinx.coroutines.Dispatchers.Default).distinctUntilChanged().collect { policy ->
-            Avatars.setAllowedUrls(policy.urls,policy.urls.keys.associateWith { policy.host },policy.mappings,policy.wifiOnly,policy.scopes)
+            Avatars.setAllowedUrls(policy.urls,policy.hosts,policy.mappings,policy.wifiOnly,policy.scopes)
             if (hadPhotos || policy.urls.isNotEmpty()) notifier.refreshAvatarPeople()
             hadPhotos = policy.urls.isNotEmpty()
         }
     }
 }
 
-private data class NotificationAvatarPolicy(val urls: Map<String,Map<String,String>>,val host: String?,val wifiOnly: Boolean,
+private data class NotificationAvatarPolicy(val urls: Map<String,Map<String,String>>,val hosts: Map<String,String?>,val wifiOnly: Boolean,
     val mappings: Map<String,String>,val scopes: Map<String,Map<String,String>>)

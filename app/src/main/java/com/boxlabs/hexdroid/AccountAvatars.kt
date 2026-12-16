@@ -16,19 +16,27 @@ internal fun currentAccountAvatarUrl(value: String?): String? {
 
 data class AccountAvatarPhoto(val values: Map<String,String> = emptyMap(), val revision: Long = 0) {
     fun metadata(key: String, value: String?, absent: Boolean = false): AccountAvatarPhoto {
-        if (absent && key !in values) return this
+        if (absent) return this
         val normalized = if (absent || value.isNullOrBlank()) "" else normalizeWebPhotoUrl(value) ?: return this
         if (values[key] == normalized) return this
         val next = copy(values = values + (key to normalized))
-        return next.copy(revision = revision + if (url() != next.url()) 1 else 0)
+        return next.copy(revision = revision + if (url() != next.url() || blocksFallback() != next.blocksFallback()) 1 else 0)
+    }
+    fun blocksFallback(): Boolean {
+        for (key in listOf("avatar","avatar-url","web","saved-avatar")) {
+            val value = values[key] ?: continue
+            if (value.isEmpty()) return true
+            if (currentAccountAvatarUrl(value) != null) return false
+        }
+        return false
     }
     fun withoutWeb(): AccountAvatarPhoto {
         if ("web" !in values) return this
         val next = copy(values = values - "web")
-        return next.copy(revision = revision + if (url() != next.url()) 1 else 0)
+        return next.copy(revision = revision + if (url() != next.url() || blocksFallback() != next.blocksFallback()) 1 else 0)
     }
     fun url(): String? {
-        for (key in listOf("avatar","avatar-url","web")) {
+        for (key in listOf("avatar","avatar-url","web","saved-avatar")) {
             val value = values[key] ?: continue
             if (value.isEmpty()) return null
             currentAccountAvatarUrl(value)?.let { return it }
@@ -43,10 +51,14 @@ data class AccountAvatarDirectory(
     val known: Set<String> = emptySet(),
     val photos: Map<String,AccountAvatarPhoto> = emptyMap(),
     val pending: Map<String,AccountAvatarPhoto> = emptyMap(),
+    val providerHost: String = "",
 ) {
     private fun bounded(m: Map<String,AccountAvatarPhoto>) = m.entries.toList().takeLast(1024).associate { it.toPair() }
     fun account(nick: String, mapping: String): String? = accounts[ircCasefold(nick,mapping)]
-    fun url(nick: String, mapping: String): String? = account(nick,mapping)?.let { photos[it]?.url() }
+    fun url(nick: String, mapping: String): String? = account(nick,mapping)?.let { account ->
+        val photo = photos[account]
+        photo?.url() ?: if (photo?.blocksFallback() == true) null else networkAccountAvatarUrl(providerHost,account)
+    }
     fun scope(network: String, nick: String, mapping: String): String {
         val account = account(nick,mapping) ?: return network + "\u0000guest"
         return network + "\u0000" + account + "\u0000" + (photos[account]?.revision ?: 0)
@@ -91,11 +103,12 @@ private fun Set<String>.takeLastSet(limit: Int): Set<String> = if (size <= limit
 
 internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: String?) {
     val conn = _state.value.connections[net] ?: return
-    val next = conn.accountAvatars.bind(nick,account,conn.avatarCaseMapping)
+    val host = _state.value.networks.firstOrNull { it.id == net }?.host ?: conn.accountAvatars.providerHost
+    val next = conn.accountAvatars.copy(providerHost = host).bind(nick,account,conn.avatarCaseMapping)
     if (next == conn.accountAvatars) return
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
     next.account(nick,conn.avatarCaseMapping)?.let { account ->
-        if (conn.accountAvatars.photos[account]?.url() != next.photos[account]?.url())
+        if (conn.accountAvatars.url(nick,conn.avatarCaseMapping) != next.url(nick,conn.avatarCaseMapping))
             RemoteBitmaps.invalidateScope(net + "\u0000" + account)
         next.photos[account]?.let { avatarWithdrawals.record(net,account,it) }
         // Room members arrive through SUB/SYNC. Do not queue a GET for every WHOX reply:
@@ -103,18 +116,20 @@ internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: 
         val folded = ircCasefold(nick,conn.avatarCaseMapping)
         val visiblePrivate = _state.value.selectedBuffer.takeIf { it.startsWith(net + "::") }
             ?.substringAfter("::")?.let { ircCasefold(it,conn.avatarCaseMapping) == folded } == true
-        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping) || visiblePrivate)
-            requestAvatarMetadata(net,nick,force = true)
+        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping)) restoreOwnAccountAvatar(net,account)
+        else if (visiblePrivate || folded in conn.accountAvatars.known) requestAvatarMetadata(net,nick,force = true)
     }
 }
 internal fun IrcViewModel.noteAccountAvatarMetadata(net: String, nick: String, key: String, value: String?, absent: Boolean) {
     val conn = _state.value.connections[net] ?: return
     val target = if (nick == "*") conn.myNick else nick
     val old = conn.accountAvatars
+    if (ircCasefold(target,conn.avatarCaseMapping) == ircCasefold(conn.myNick,conn.avatarCaseMapping))
+        noteOwnAccountAvatarPublication(net,key,value,absent)
     val next = old.metadata(target,key,value,conn.avatarCaseMapping,absent)
     if (next == old) return
     old.account(target,conn.avatarCaseMapping)?.let { account ->
-        if (old.photos[account]?.url() != next.photos[account]?.url()) RemoteBitmaps.invalidateScope(net + "\u0000" + account)
+        if (old.url(target,conn.avatarCaseMapping) != next.url(target,conn.avatarCaseMapping)) RemoteBitmaps.invalidateScope(net + "\u0000" + account)
     }
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
     next.account(target,conn.avatarCaseMapping)?.let { account -> next.photos[account]?.let { avatarWithdrawals.record(net,account,it) } }
@@ -124,7 +139,7 @@ internal fun IrcViewModel.noteAccountWebAvatar(net: String, nick: String, value:
     val old = conn.accountAvatars; val next = old.web(nick,value,conn.avatarCaseMapping)
     if (next == old) return
     old.account(nick,conn.avatarCaseMapping)?.let { account ->
-        if (old.photos[account]?.url() != next.photos[account]?.url()) RemoteBitmaps.invalidateScope(net + "\u0000" + account)
+        if (old.url(nick,conn.avatarCaseMapping) != next.url(nick,conn.avatarCaseMapping)) RemoteBitmaps.invalidateScope(net + "\u0000" + account)
     }
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
     next.account(nick,conn.avatarCaseMapping)?.let { account -> next.photos[account]?.let { avatarWithdrawals.record(net,account,it) } }

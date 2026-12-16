@@ -879,7 +879,7 @@ fun NetworkEditScreen(
                 ProfileAvatarField(avatarUrl,{ avatarUrl = it },source = resolved,
                     nick = previewNick,downloadsAllowed = downloadsAllowed,proxied = proxyType != ProxyType.NONE,
                     scope = connection?.accountAvatars?.scope(n0.id,previewNick,mapping) ?: n0.id,
-                    configuredHost = com.boxlabs.hexdroid.avatarTemplateHost(state.settings.avatarTemplate),wifiOnly = state.settings.avatarWifiOnly)
+                    configuredHost = com.boxlabs.hexdroid.networkAvatarAllowedHost(n0.host,state.settings.avatarTemplate),wifiOnly = state.settings.avatarWifiOnly)
                 if (!authenticated) Text("Sin cuenta autenticada: se muestra una silueta.",style = MaterialTheme.typography.bodySmall)
 
             }

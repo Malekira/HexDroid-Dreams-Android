@@ -900,7 +900,7 @@ internal suspend fun IrcViewModel.connectNetworkInternal(netId: String, force: B
                 connections = cur.connections + (netId to NetConnState(
                     connected = false,
                     connecting = true,
-                    accountAvatars = AccountAvatarDirectory(photos = withdrawnAvatars),
+                    accountAvatars = AccountAvatarDirectory(photos = withdrawnAvatars,providerHost = cfg.host),
                     status = connectingStatus,
                     myNick = cfg.nick,
                     listModes = preservedListModes

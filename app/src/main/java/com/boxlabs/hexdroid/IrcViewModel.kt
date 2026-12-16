@@ -501,6 +501,10 @@ class IrcViewModel(
      * on connect so they survive reconnects even on servers that don't store them.
      */
     internal val avatarWithdrawals by lazy { AvatarWithdrawalJournal(appContext) }
+    internal val ownAccountAvatars by lazy { OwnAccountAvatarStore(appContext) }
+    internal val ownAvatarChoices = java.util.concurrent.ConcurrentHashMap<String,OwnAccountAvatar>()
+    internal val ownAvatarChoiceLock = Mutex()
+    internal val avatarRestoreClients = java.util.concurrent.ConcurrentHashMap<String,IrcClient>()
     internal val ownMetadataStore: MutableMap<String, MutableMap<String, String>> =
         java.util.concurrent.ConcurrentHashMap()
     internal var ownMetadataLoaded = false
@@ -3142,13 +3146,7 @@ fun startAddNetwork() {
             val cleaned = value?.trim().orEmpty()
             if (key == "avatar" && !validAvatarUrl(cleaned)) return@launch
             if (key == "avatar" || key == "avatar-url") {
-                val connection = _state.value.connections[netId] ?: return@launch
-                if (connection.myAccount == null || !connection.connected) return@launch
-                if (cleaned.isNotEmpty() && currentAccountAvatarUrl(cleaned) == null) return@launch
-                if (serverSupportsMetadata(netId)) runCatching {
-                    runtimes[netId]?.client?.setOwnMetadata(key,cleaned.ifEmpty { null })
-                    requestAvatarMetadata(netId,connection.myNick,force = true)
-                }
+                saveOwnAccountAvatar(netId,key,cleaned)
                 return@launch
             }
             // Persist so the value can be re-applied on reconnect. Under the lock: the whole
@@ -3185,7 +3183,7 @@ fun startAddNetwork() {
     /** Sparse GET for private partners/nick sheets; room members already arrive through SUB avatar. */
     fun requestAvatarMetadata(netId: String, nick: String, force: Boolean = false) {
         val profile = _state.value.networks.firstOrNull { it.id == netId } ?: return
-        if (!_state.value.settings.chatZonaAvatarsEnabled || !isChatZonaNetwork(profile.host, _state.value.connections[netId]?.serverNetworkName) || !serverSupportsMetadata(netId)) return
+        if (!serverSupportsMetadata(netId)) return
         if (nick.isBlank() || nick.startsWith("*") || nick.any { it.isWhitespace() || it.isISOControl() }) return
         val key = "$netId::${casefoldText(netId, nick)}"
         val now = System.currentTimeMillis()

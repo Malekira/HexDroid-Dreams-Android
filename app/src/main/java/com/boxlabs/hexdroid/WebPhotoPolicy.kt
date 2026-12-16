@@ -38,8 +38,13 @@ internal fun normalizeWebPhotoUrl(value: String?, legacy: Boolean = false): Stri
 }.getOrNull()
 
 /** The published URL is authoritative; a cache-busting query cannot discover a new file. */
-internal fun avatarRequestUrl(source: String, nowMs: Long, refresh: Boolean): String =
-    normalizeWebPhotoUrl(source) ?: source
+internal fun avatarRequestUrl(source: String, nowMs: Long, refresh: Boolean): String {
+    val normalized = normalizeWebPhotoUrl(source) ?: return source
+    if (!isVicioAccountAvatarUrl(normalized)) return normalized
+    val uri = URI(normalized)
+    val query = uri.rawQuery.orEmpty().split('&').filter { it.isNotEmpty() && it.substringBefore('=') != "v" }
+    return normalized.substringBefore('?') + "?" + (query + ("v=" + if (refresh) nowMs else nowMs / 60_000L)).joinToString("&")
+}
 
 
 /** A web payload carries no displayable real name. Ordinary real names are untouched. */
