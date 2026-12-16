@@ -551,6 +551,22 @@ class SecretStore(private val ctx: Context) {
         ed.apply()
     }
 
+    /** Web photo sessions are Keystore-encrypted and excluded from configuration exports. */
+    private fun photoKey(identity: String): String = "photo-account:" +
+        java.security.MessageDigest.getInstance("SHA-256").digest(identity.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it.toInt() and 255) }
+    fun getPhotoAccountToken(identity: String): String? {
+        val key=photoKey(identity)
+        val encrypted=prefs.getString(key,null) ?: return null
+        val value=decryptFromB64(encrypted)?.toString(Charsets.UTF_8)
+        if (value==null) prefs.edit().remove(key).commit()
+        return value
+    }
+    fun setPhotoAccountToken(identity: String,token: String) {
+        check(prefs.edit().putString(photoKey(identity),encryptToB64(token.toByteArray(Charsets.UTF_8))).commit())
+    }
+    fun clearPhotoAccountToken(identity: String) { prefs.edit().remove(photoKey(identity)).commit() }
+
     // ---- +AGE identity & TOFU pins (same Keystore-AES-GCM envelope as everything else) ----
 
     /** Serialized +AGE device identity (private seeds), or null if none stored yet. */

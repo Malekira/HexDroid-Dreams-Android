@@ -108,10 +108,14 @@ internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: 
     val next = conn.accountAvatars.copy(providerHost = host).bind(nick,account,conn.avatarCaseMapping)
     if (next == conn.accountAvatars) {
         applyServiceAccountAvatar(net)
+        if (ircCasefold(nick,conn.avatarCaseMapping)==ircCasefold(conn.myNick,conn.avatarCaseMapping))
+            photoAccounts.onAccountConfirmed(net)
         return
     }
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
     applyServiceAccountAvatar(net)
+    if (ircCasefold(nick,conn.avatarCaseMapping)==ircCasefold(conn.myNick,conn.avatarCaseMapping) &&
+        next.account(nick,conn.avatarCaseMapping)==null) photoAccounts.onDisconnected(net)
     next.account(nick,conn.avatarCaseMapping)?.let { account ->
         if (conn.accountAvatars.url(nick,conn.avatarCaseMapping) != next.url(nick,conn.avatarCaseMapping))
             RemoteBitmaps.invalidateScope(net + "\u0000" + account)
@@ -121,7 +125,10 @@ internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: 
         val folded = ircCasefold(nick,conn.avatarCaseMapping)
         val visiblePrivate = _state.value.selectedBuffer.takeIf { it.startsWith(net + "::") }
             ?.substringAfter("::")?.let { ircCasefold(it,conn.avatarCaseMapping) == folded } == true
-        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping)) restoreOwnAccountAvatar(net,account)
+        if (folded == ircCasefold(conn.myNick,conn.avatarCaseMapping)) {
+            restoreOwnAccountAvatar(net,account)
+            photoAccounts.onAccountConfirmed(net)
+        }
         else if (visiblePrivate || folded in conn.accountAvatars.known) requestAvatarMetadata(net,nick,force = true)
     }
 }

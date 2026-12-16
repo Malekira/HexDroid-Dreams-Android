@@ -118,6 +118,7 @@ fun MetadataEditorDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                PhotoAccountPanel(networkId,viewModel)
                 for (f in fields) {
                     if (f.key == "color") {
                         Row(

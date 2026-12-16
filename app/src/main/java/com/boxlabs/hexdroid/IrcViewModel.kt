@@ -501,6 +501,7 @@ class IrcViewModel(
      * on connect so they survive reconnects even on servers that don't store them.
      */
     internal val avatarWithdrawals by lazy { AvatarWithdrawalJournal(appContext) }
+    internal val photoAccounts by lazy { PhotoAccountController(this) }
     internal val ownAccountAvatars by lazy { OwnAccountAvatarStore(appContext) }
     internal val ownAvatarChoices = java.util.concurrent.ConcurrentHashMap<String,OwnAccountAvatar>()
     internal val ownAvatarChoiceLock = Mutex()
