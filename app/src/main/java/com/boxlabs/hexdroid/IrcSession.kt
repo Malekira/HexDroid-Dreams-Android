@@ -574,7 +574,7 @@ class IrcSession(private val config: IrcConfig, private val rng: SecureRandom) {
             req += "soju.im/webpush"
         }
 
-        return req
+        return req.distinct()
     }
 
     /**

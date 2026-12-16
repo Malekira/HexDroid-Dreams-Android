@@ -22,7 +22,7 @@
 
 ## Fuentes verificadas
 
-Código público leído el 15 de diciembre de 2026:
+Código público verificado durante esta actualización:
 
 - https://chat.chateagratis.net/
 - https://chat.chateagratis.net/v2/static/plugins/chateagratis-ui.js
