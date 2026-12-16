@@ -21,7 +21,8 @@ class CurrentWebAvatarTest {
         assertNull(webPhotoFromGecos(Base64.getEncoder().encodeToString(byteArrayOf(0xc3.toByte(),0x28))))
     }
     @Test fun serviceHintRequiresAccountAndPreservesMetadataPriorityAndWithdrawal() {
-        var d=AccountAvatarDirectory().metadata("Nick","service-avatar",fresh,"rfc1459")
+        var d=AccountAvatarDirectory().metadata("Nick","saved-avatar",fresh.replace("current","old"),"rfc1459")
+            .metadata("Nick","service-avatar",fresh,"rfc1459")
         assertNull(d.url("Nick","rfc1459"))
         d=d.bind("Nick","Account","rfc1459")
         assertEquals(fresh,d.url("Nick","rfc1459"))

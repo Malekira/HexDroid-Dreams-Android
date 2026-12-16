@@ -8,6 +8,7 @@
 - Negociar batch y standard-replies al usar draft/metadata-2; esperar sus confirmaciones antes de consultar. Admitir metadatos de usuario en el soju modificado de ChatZona y conservar el comportamiento de soju estándar.
 - No adivinar hashes ni transformar la URL antigua nick.png en una URL actual mediante parámetros.
 - Credenciales del servicio ocultas en registros raw; conservar únicamente cuenta, URL pública y caducidad en memoria de la conexión.
+- En ChatZona no republicar automáticamente una elección local antigua al reconectar; conservarla como respaldo local para no adelantarse a la respuesta actual del servicio.
 - Descartar datos de conexiones anteriores. Conservar la asociación de cuenta al cambiar el nick. Usuarios sin autenticar no reciben foto.
 - Se conserva la descarga y decodificación en segundo plano, con límites, validación de imágenes, proporción y preferencias existentes.
 
