@@ -63,8 +63,9 @@ internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPho
             throw PhotoAccountError("El servicio devolvió una cuenta no válida.")
         val raw=if (!data.has("avatar") || data.isNull("avatar")) "" else data.opt("avatar") as? String
             ?: throw PhotoAccountError("La cuenta devolvió una foto no válida.")
-        val avatar=if (raw.isBlank() || raw=="#") "" else currentAccountAvatarUrl(raw)
-            ?: throw PhotoAccountError("La cuenta no publicó una URL vigente de foto.")
+        if (raw.length>2048 || raw.any { it.isISOControl() })
+            throw PhotoAccountError("La cuenta devolvió una foto no válida.")
+        val avatar=if (raw.isBlank() || raw=="#") "" else raw
         return PhotoProfile(name,owner,avatar)
     }
     /** Uses the server's returned URL. The upload filename is never used to resolve the photo. */
@@ -78,7 +79,8 @@ internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPho
         val body=("--"+boundary+"\r\nContent-Disposition: form-data; name=\"file\"; filename=\"avatar.png\"\r\nContent-Type: image/png\r\n\r\n").toByteArray() +
             png + ("\r\n--"+boundary+"--\r\n").toByteArray()
         val value=request("/api/upload-resource?"+query,token,body,"multipart/form-data; boundary="+boundary).opt("data") as? String
-        return currentAccountAvatarUrl(value) ?: throw PhotoAccountError("El servicio no devolvió la URL vigente de la foto.")
+        return normalizeWebPhotoUrl(value,legacy=true)?.let(::currentAccountAvatarUrl)
+            ?: throw PhotoAccountError("El servicio no devolvió la URL vigente de la foto.")
     }
     fun update(token: String,profile: PhotoProfile,url: String) {
         require(currentAccountAvatarUrl(url)!=null)

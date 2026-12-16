@@ -31,9 +31,10 @@ internal class StoredPhotoTokens(private val store: SecretStore): PhotoTokens {
 }
 internal class PhotoAccountController(
     private val vm: IrcViewModel,
-    private val api: PhotoAccountApi=PhotoAccountApi(),
+    api: PhotoAccountApi?=null,
     private val tokens: PhotoTokens=StoredPhotoTokens(SecretStore(vm.appContext)),
 ) {
+    private val service by lazy { api ?: PhotoAccountApi() }
     private val mutable=MutableStateFlow<Map<String,PhotoAccountUi>>(emptyMap())
     val state: StateFlow<Map<String,PhotoAccountUi>> = mutable
     private val jobs=mutableMapOf<String,Job>()
@@ -72,7 +73,7 @@ internal class PhotoAccountController(
         val s=runCatching { snapshot(net) }.getOrElse { message(net,it.message.orEmpty());return }
         val revision=mutable.value[net]?.revision ?: 0
         vm.viewModelScope.launch {
-            val linked=withContext(Dispatchers.IO) { tokens.read(s.identity)!=null }
+            val linked=withContext(Dispatchers.IO) { runCatching { tokens.read(s.identity) }.getOrNull()!=null }
             if (runCatching { verify(s) }.isSuccess && mutable.value[net]?.busy!=true &&
                 (mutable.value[net]?.revision ?: 0)==revision)
                 update(s) { it.copy(connected=linked) }
@@ -104,7 +105,7 @@ internal class PhotoAccountController(
         }
         challenge=null;challengeTimeout?.cancel();challengeTimeout=null
         run(pending.snapshot) { s ->
-            val profile=withContext(Dispatchers.IO) { api.account(token) }
+            val profile=withContext(Dispatchers.IO) { service.account(token) }
             verifyProfile(s,profile)
             withContext(Dispatchers.IO) { tokens.write(s.identity,token) }
             verify(s)
@@ -117,7 +118,7 @@ internal class PhotoAccountController(
         run(s) {
             val token=withContext(Dispatchers.IO) { tokens.read(s.identity) }
                 ?: throw PhotoAccountExpired()
-            val profile=withContext(Dispatchers.IO) { api.account(token) }
+            val profile=withContext(Dispatchers.IO) { service.account(token) }
             verifyProfile(s,profile);publish(s,profile)
         }
     }
@@ -157,22 +158,24 @@ internal class PhotoAccountController(
     }
     private suspend fun publish(s: PhotoAccountSnapshot,profile: PhotoProfile) {
         verifyProfile(s,profile)
+        val url=if (profile.avatar.isEmpty()) "" else normalizeWebPhotoUrl(profile.avatar,legacy=true)
+            ?.let(::currentAccountAvatarUrl) ?: throw PhotoAccountError("La cuenta no publicó una URL vigente. Podés elegir una foto nueva.")
         val conn=vm._state.value.connections[s.network] ?: return
         // The authenticated web account is the authority for our own current photo.
-        vm.noteAccountAvatarMetadata(s.network,conn.myNick,"avatar",profile.avatar,false)
+        vm.noteAccountAvatarMetadata(s.network,conn.myNick,"avatar",url,false)
         vm.setNetConn(s.network) { current ->
             val directory=current.accountAvatars
             val photo=(directory.photos[s.account] ?: AccountAvatarPhoto())
-            current.copy(ownMetadata=current.ownMetadata+("avatar" to profile.avatar),
+            current.copy(ownMetadata=current.ownMetadata+("avatar" to url),
                 accountAvatars=directory.copy(photos=directory.photos+(s.account to photo.copy(revision=photo.revision+1))),
                 avatarRevision=current.avatarRevision+1)
         }
         RemoteBitmaps.invalidateScope(s.network+"\u0000"+s.account)
         if (vm.serverSupportsMetadata(s.network))
-            s.client.setOwnMetadata("avatar",profile.avatar.ifEmpty { null })
+            s.client.setOwnMetadata("avatar",url.ifEmpty { null })
         verify(s)
         update(s) { it.copy(connected=true,account=profile.name,busy=false,
-            message=if (profile.avatar.isEmpty()) "La cuenta no tiene foto." else "Foto actualizada desde tu cuenta web.",revision=it.revision+1) }
+            message=if (url.isEmpty()) "La cuenta no tiene foto." else "Foto actualizada desde tu cuenta web.",revision=it.revision+1) }
     }
     suspend fun prepare(s: PhotoAccountSnapshot,uri: Uri): PreparedAccountPhoto {
         verify(s)
@@ -185,16 +188,16 @@ internal class PhotoAccountController(
         val s=photo.snapshot
         run(s) {
             val token=withContext(Dispatchers.IO) { tokens.read(s.identity) } ?: throw PhotoAccountExpired()
-            val profile=withContext(Dispatchers.IO) { api.account(token) }
+            val profile=withContext(Dispatchers.IO) { service.account(token) }
             verifyProfile(s,profile)
             val bytes=withContext(Dispatchers.IO) { encodeAccountPhoto(photo.bitmap,zoom,x,y) }
             verify(s)
-            val url=withContext(Dispatchers.IO) { api.upload(token,profile,bytes) }
+            val url=withContext(Dispatchers.IO) { service.upload(token,profile,bytes) }
             verify(s)
-            withContext(Dispatchers.IO) { api.update(token,profile,url) }
+            withContext(Dispatchers.IO) { service.update(token,profile,url) }
             verify(s)
             // Read the account again: the server can canonicalize/version the URL.
-            val current=withContext(Dispatchers.IO) { api.account(token) }
+            val current=withContext(Dispatchers.IO) { service.account(token) }
             verifyProfile(s,current);publish(s,current)
         }
     }
@@ -203,7 +206,7 @@ internal class PhotoAccountController(
         val settings=vm._state.value.settings
         if (!settings.chatZonaAvatarsEnabled || (settings.avatarWifiOnly && !photoAccountWifi(vm.appContext))) return
         val previous=synced[net]
-        if (previous?.first===s.client && previous.second==s.account) return
+        if (previous!=null && previous.first===s.client && previous.second==s.account) return
         synced[net]=s.client to s.account
         vm.viewModelScope.launch {
             if (withContext(Dispatchers.IO) { tokens.read(s.identity) }!=null && runCatching { verify(s) }.isSuccess)
