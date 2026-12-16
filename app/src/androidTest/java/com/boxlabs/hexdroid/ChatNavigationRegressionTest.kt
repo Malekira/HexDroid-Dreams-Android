@@ -7,6 +7,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.espresso.Espresso
 import com.boxlabs.hexdroid.data.Draft
 import com.boxlabs.hexdroid.data.SettingsRepository
 import com.boxlabs.hexdroid.ui.ChatScreen
@@ -47,10 +48,16 @@ class ChatNavigationRegressionTest {
         val secondTab = compose.onNodeWithTag("conversation-tab:$second")
         firstTab.assertIsSelected()
         input.performTextInput("Borrador de la primera sala")
+        // The system IME pans this small emulator window asynchronously. Perform the
+        // room gesture on the visible message area, after dismissing the keyboard.
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
         messages.performTouchInput { swipeLeft() }
         secondTab.assertIsSelected()
         input.assert(SemanticsMatcher.expectValue(SemanticsProperties.EditableText, AnnotatedString("")))
         input.performTextInput("Borrador de la segunda sala")
+        Espresso.closeSoftKeyboard()
+        compose.waitForIdle()
         messages.performTouchInput { swipeRight() }
         firstTab.assertIsSelected()
         input.assertTextEquals("Borrador de la primera sala")
