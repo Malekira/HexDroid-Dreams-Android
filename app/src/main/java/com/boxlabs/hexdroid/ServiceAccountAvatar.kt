@@ -56,7 +56,7 @@ internal fun IrcViewModel.noteServiceAccountAvatar(net: String, hint: IrcEvent.A
     val client = runtimes[net]?.client ?: return
     val host = _state.value.networks.firstOrNull { it.id == net }?.host ?: return
     if (!isChatZonaHost(host) || hint.expiresAtMs <= System.currentTimeMillis()) return
-    if (serviceAccountAvatars.size >= 64 && net !in serviceAccountAvatars) return
+    if (serviceAccountAvatars.size >= 64 && !serviceAccountAvatars.containsKey(net)) return
     serviceAccountAvatars[net] = SessionAccountAvatar(client,hint)
     applyServiceAccountAvatar(net)
 }
