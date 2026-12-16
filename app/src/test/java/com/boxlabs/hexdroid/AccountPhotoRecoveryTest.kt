@@ -31,6 +31,11 @@ class AccountPhotoRecoveryTest {
         assertEquals("www.viciochat.org",networkAvatarAllowedHost("IRC.VICIOCHAT.ORG.",DEFAULT_AVATAR_TEMPLATE))
         assertTrue(automaticAvatarAllowed(networkAccountAvatarUrl("irc.viciochat.org","Alice")!!,"www.viciochat.org"))
         assertFalse(automaticAvatarAllowed("https://evil.example/a.png","www.viciochat.org"))
+        val permitted = networkAvatarAllowedHost("irc.viciochat.org","https://photos.example/{nick}.png","https://chosen.example/my.png")
+        assertTrue(automaticAvatarAllowed("https://photos.example/a.png",permitted))
+        assertTrue(automaticAvatarAllowed("https://chosen.example/my.png",permitted))
+        assertTrue(automaticAvatarAllowed(networkAccountAvatarUrl("viciochat.org","Alice")!!,permitted))
+        assertFalse(automaticAvatarAllowed("https://chosen.example.evil/my.png",permitted))
     }
     @Test fun refreshVersionsOnlyTheKnownMutableProviderNotChatZonaVersionedFiles() {
         val provider = networkAccountAvatarUrl("viciochat.org","Alice")!!

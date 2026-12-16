@@ -59,6 +59,7 @@ data class AccountAvatarDirectory(
         val photo = photos[account]
         photo?.url() ?: if (photo?.blocksFallback() == true) null else networkAccountAvatarUrl(providerHost,account)
     }
+    fun chosenAvatarUrl(nick: String, mapping: String): String? = account(nick,mapping)?.let { photos[it]?.values?.get("saved-avatar") }
     fun scope(network: String, nick: String, mapping: String): String {
         val account = account(nick,mapping) ?: return network + "\u0000guest"
         return network + "\u0000" + account + "\u0000" + (photos[account]?.revision ?: 0)

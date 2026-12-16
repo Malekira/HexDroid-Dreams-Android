@@ -788,7 +788,8 @@ fun ChatScreen(
     val avatarProfile = state.networks.firstOrNull { it.id == selNetId }
     val isChatZona = avatarProfile != null && com.boxlabs.hexdroid.isChatZonaNetwork(avatarProfile.host, selConn?.serverNetworkName)
     val automaticChatZona = state.settings.chatZonaAvatarsEnabled
-    val configuredAvatarHost = com.boxlabs.hexdroid.networkAvatarAllowedHost(avatarProfile?.host.orEmpty(),state.settings.avatarTemplate)
+    val configuredAvatarHost = com.boxlabs.hexdroid.networkAvatarAllowedHost(avatarProfile?.host.orEmpty(),state.settings.avatarTemplate,
+        selConn?.let { it.accountAvatars.chosenAvatarUrl(it.myNick,it.avatarCaseMapping) })
     val avatarDownloadsAllowed = com.boxlabs.hexdroid.automaticAvatarDownloadsAllowed(
         state.settings.chatZonaAvatarsEnabled,state.settings.avatarWifiOnly,
         !state.settings.avatarWifiOnly || isOnWifi(androidx.compose.ui.platform.LocalContext.current),

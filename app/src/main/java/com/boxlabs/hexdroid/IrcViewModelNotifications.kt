@@ -283,7 +283,8 @@ internal fun IrcViewModel.launchNotificationAvatarSync() {
     viewModelScope.launch {
         var hadPhotos = false
         _state.map { st ->
-            val hosts = st.networks.associate { it.id to networkAvatarAllowedHost(it.host,st.settings.avatarTemplate) }
+            val hosts = st.networks.associate { it.id to networkAvatarAllowedHost(it.host,st.settings.avatarTemplate,
+                st.connections[it.id]?.let { conn -> conn.accountAvatars.chosenAvatarUrl(conn.myNick,conn.avatarCaseMapping) }) }
             val blocked=!st.settings.chatZonaAvatarsEnabled ||
                 (st.settings.avatarWifiOnly && !com.boxlabs.hexdroid.ui.isOnWifi(appContext))
             val urls=if(blocked) emptyMap() else st.networks.mapNotNull { net ->

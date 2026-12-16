@@ -23,8 +23,14 @@ internal fun networkAccountAvatarUrl(host: String, account: String?): String? {
     return "https://www.viciochat.org/auth/assets/uploads/users/" + digest
 }
 
-internal fun networkAvatarAllowedHost(host: String, template: String): String? =
-    if (isVicioChatHost(host)) "www.viciochat.org" else avatarTemplateHost(template)
+/** Host grants come only from the selected provider and user-configured/selected URLs. */
+internal fun networkAvatarAllowedHost(host: String, template: String, chosenUrl: String? = null): String? {
+    val configured = avatarTemplateHost(template)
+    val chosen = normalizeWebPhotoUrl(chosenUrl)?.let { URI(it).host.lowercase(Locale.ROOT) }
+    val values = (listOfNotNull(if (isVicioChatHost(host)) "www.viciochat.org" else null,configured,chosen))
+        .filterNot { it in photoHosts }.distinct()
+    return values.joinToString("|").ifEmpty { configured }
+}
 
 internal fun isVicioAccountAvatarUrl(value: String): Boolean = runCatching {
     val uri = URI(value)

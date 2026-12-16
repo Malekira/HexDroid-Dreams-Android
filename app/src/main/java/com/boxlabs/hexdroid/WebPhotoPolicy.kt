@@ -63,7 +63,7 @@ internal fun templateAvatarUrl(template: String, nick: String, prefixes: String 
 internal fun avatarTemplateHost(template: String): String? = templateAvatarUrl(template, "AvatarProbe")?.let { URI(it).host?.lowercase(Locale.ROOT) }
 
 internal fun automaticAvatarAllowed(url: String, configuredHost: String?): Boolean = runCatching {
-    validAvatarUrl(url) && URI(url).host.lowercase(Locale.ROOT).let { it in photoHosts || it == configuredHost?.lowercase(Locale.ROOT) }
+    validAvatarUrl(url) && URI(url).host.lowercase(Locale.ROOT).let { it in photoHosts || it in configuredHost.orEmpty().lowercase(Locale.ROOT).split('|').filter(String::isNotEmpty) }
 }.getOrDefault(false)
 
 internal fun publicAvatarAddress(address: java.net.InetAddress): Boolean {
