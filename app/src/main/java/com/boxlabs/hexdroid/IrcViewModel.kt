@@ -2771,7 +2771,7 @@ fun startAddNetwork() {
             is IrcEvent.TopicWhoTime, is IrcEvent.Topic, is IrcEvent.ChannelUserMode,
             is IrcEvent.ChannelListStart, is IrcEvent.ChannelListItem, is IrcEvent.ChannelListEnd,
             is IrcEvent.TryAgain -> handleChannelEvent(netId, ev)
-            is IrcEvent.Chghost, is IrcEvent.AccountChanged, is IrcEvent.Setname,
+            is IrcEvent.AccountAvatarHint, is IrcEvent.Chghost, is IrcEvent.AccountChanged, is IrcEvent.Setname,
             is IrcEvent.InviteReceived, is IrcEvent.ServerError, is IrcEvent.AwayChanged,
             is IrcEvent.CapNew, is IrcEvent.CapDel, is IrcEvent.BouncerNetwork,
             is IrcEvent.MonitorStatus, is IrcEvent.ReadMarker, is IrcEvent.HistoryRequestFailed,
@@ -3179,6 +3179,7 @@ fun startAddNetwork() {
         }
     }
 
+    internal val serviceAccountAvatars = java.util.concurrent.ConcurrentHashMap<String, SessionAccountAvatar>()
     private val avatarMetadataRequestedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
     /** Sparse GET for private partners/nick sheets; room members already arrive through SUB avatar. */
@@ -3200,7 +3201,7 @@ fun startAddNetwork() {
 
     /** True when the connected server keeps metadata for users (soju keeps only its own per-target keys). */
     fun serverSupportsMetadata(netId: String): Boolean =
-        runtimes[netId]?.client?.let { it.hasCap("draft/metadata-2") && !it.isSoju } == true
+        runtimes[netId]?.client?.let { it.userMetadataReady } == true
 
     /** True when the connected server negotiated draft/account-registration. */
     fun serverSupportsAccountReg(netId: String): Boolean =

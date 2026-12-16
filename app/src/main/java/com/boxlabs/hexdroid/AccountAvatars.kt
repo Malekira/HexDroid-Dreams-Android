@@ -23,7 +23,7 @@ data class AccountAvatarPhoto(val values: Map<String,String> = emptyMap(), val r
         return next.copy(revision = revision + if (url() != next.url() || blocksFallback() != next.blocksFallback()) 1 else 0)
     }
     fun blocksFallback(): Boolean {
-        for (key in listOf("avatar","avatar-url","web","saved-avatar")) {
+        for (key in listOf("avatar","avatar-url","service-avatar","web","saved-avatar")) {
             val value = values[key] ?: continue
             if (value.isEmpty()) return true
             if (currentAccountAvatarUrl(value) != null) return false
@@ -36,7 +36,7 @@ data class AccountAvatarPhoto(val values: Map<String,String> = emptyMap(), val r
         return next.copy(revision = revision + if (url() != next.url() || blocksFallback() != next.blocksFallback()) 1 else 0)
     }
     fun url(): String? {
-        for (key in listOf("avatar","avatar-url","web","saved-avatar")) {
+        for (key in listOf("avatar","avatar-url","service-avatar","web","saved-avatar")) {
             val value = values[key] ?: continue
             if (value.isEmpty()) return null
             currentAccountAvatarUrl(value)?.let { return it }
@@ -106,8 +106,12 @@ internal fun IrcViewModel.noteAvatarAccount(net: String, nick: String, account: 
     val conn = _state.value.connections[net] ?: return
     val host = _state.value.networks.firstOrNull { it.id == net }?.host ?: conn.accountAvatars.providerHost
     val next = conn.accountAvatars.copy(providerHost = host).bind(nick,account,conn.avatarCaseMapping)
-    if (next == conn.accountAvatars) return
+    if (next == conn.accountAvatars) {
+        applyServiceAccountAvatar(net)
+        return
+    }
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
+    applyServiceAccountAvatar(net)
     next.account(nick,conn.avatarCaseMapping)?.let { account ->
         if (conn.accountAvatars.url(nick,conn.avatarCaseMapping) != next.url(nick,conn.avatarCaseMapping))
             RemoteBitmaps.invalidateScope(net + "\u0000" + account)

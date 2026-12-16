@@ -2583,7 +2583,7 @@ class IrcClient(val config: IrcConfig) {
 
 				// Raw log, incoming. Before parsing, so a line we fail to parse is still visible.
 				if (rawLogEnabled && line.isNotEmpty()) send(IrcEvent.RawLine(false, redactRawLine(line)))
-				if (line.isNotEmpty()) noteRecentRaw(false, line)
+				if (line.isNotEmpty()) noteRecentRaw(false, redactRawLine(line))
 
 				// Any successful read proves the link is alive, stamp it before parsing so
 				// every kind of inbound line (PONG with or without our token, server PING,
@@ -2733,7 +2733,7 @@ class IrcClient(val config: IrcConfig) {
 				for (a in hsActions) when (a) {
 					is IrcAction.Send -> {
                         writeLine(a.line)
-                        if (a.line.startsWith("METADATA * SUB ") && irc.sojuMetadata != true) {
+                        if (a.line.startsWith("METADATA * SUB ") && irc.userMetadata) {
                             joinedChannelCases.values.toList().forEach { writeLine("METADATA $it SYNC") }
                         }
                     }

@@ -20,6 +20,8 @@ package com.boxlabs.hexdroid
 
 
 sealed class IrcEvent {
+    /** Public photo hint only; the bearer token is never emitted or persisted. */
+    data class AccountAvatarHint(val account: String, val url: String?, val expiresAtMs: Long) : IrcEvent()
     data class Status(val text: String) : IrcEvent()
     data class Connected(val server: String) : IrcEvent()
     data class Registered(val nick: String) : IrcEvent()

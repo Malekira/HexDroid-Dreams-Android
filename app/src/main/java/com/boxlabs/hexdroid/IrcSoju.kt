@@ -195,3 +195,7 @@ internal suspend fun IrcClient.handleSojuFail(
     }
     return false
 }
+
+/** User-key support includes ChatZona's patched soju after companion CAP ACKs. */
+internal val IrcClient.userMetadataReady: Boolean
+    get() = sessionRef?.let { it.userMetadata && it.metadataReady } == true

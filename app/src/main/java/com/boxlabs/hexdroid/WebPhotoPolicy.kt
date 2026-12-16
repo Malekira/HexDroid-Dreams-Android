@@ -8,14 +8,18 @@ import java.util.Locale
 internal val photoHosts = setOf("images.chateagratis.net", "chat-avatars.chateagratis.net")
 internal data class WebPhoto(val url: String?)
 
-/** Web v92 stores avatar|gender|age|photo in Base64 GECOS; only the photo is used. */
+/** Current web publishes the URL in field 0; older clients used field 3. */
 internal fun webPhotoFromGecos(value: String?): WebPhoto? = runCatching {
     if (value.isNullOrEmpty() || value.length > 4096 || !value.matches(Regex("[A-Za-z0-9+/]+={0,2}"))) return null
     val decoded = Charsets.UTF_8.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(Base64.getDecoder().decode(value))).toString()
     if (decoded.any { it.isISOControl() }) return null
     val parts = decoded.split('|')
     if (parts.size < 4) return null
-    WebPhoto(normalizeWebPhotoUrl(parts[3], legacy = true))
+    val first = parts[0]
+    // A new absolute URL is authoritative; do not fall back to a stale legacy field.
+    if (first.startsWith("http://", true) || first.startsWith("https://", true))
+        WebPhoto(normalizeWebPhotoUrl(first, legacy = true))
+    else WebPhoto(normalizeWebPhotoUrl(parts[3], legacy = true))
 }.getOrNull()
 
 internal fun normalizeWebPhotoUrl(value: String?, legacy: Boolean = false): String? = runCatching {

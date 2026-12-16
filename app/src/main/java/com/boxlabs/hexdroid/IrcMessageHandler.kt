@@ -35,6 +35,20 @@ internal suspend fun IrcClient.handleMessageCommand(
     nowMs: Long,
 ) {
     with(out) {
+        // Validate the original IRC recipient before private-buffer normalization.
+        if (msg.command.uppercase(Locale.ROOT) in setOf("PRIVMSG", "NOTICE")) {
+            val body = msg.trailing ?: msg.params.getOrNull(1).orEmpty()
+            val trustedService = isChatZonaHost(config.host) &&
+                msg.prefixNick().equals("Nick", true) &&
+                msg.prefix?.let { '!' in it && '@' in it } == true &&
+                msg.params.firstOrNull()?.let { nickEquals(it, currentNick) } == true
+            if (trustedService && containsAvatarToken(body)) {
+                // Never expose bearer credentials, including expired/history tokens.
+                if (!playbackHistory && (serverTimeMs == null || nowMs - serverTimeMs in -60_000L..300_000L))
+                    parseServiceAvatar(body, nowMs)?.let { send(it) }
+                return
+            }
+        }
         when (msg.command.uppercase(Locale.ROOT)) {
             "NICK" -> {
                 val old = msg.prefixNick()
@@ -522,7 +536,7 @@ internal suspend fun IrcClient.handleMessageCommand(
                     if (nickEquals(nick, currentNick) && !chanHist && serverTimeMs != null) {
                         selfJoinServerMs[casefold(chan)] = serverTimeMs
                     }
-                    if (nickEquals(nick, currentNick) && !chanHist && irc.hasCap("draft/metadata-2") && sessionRef?.sojuMetadata != true) sendMetadata(chan,"SYNC")
+                    if (nickEquals(nick, currentNick) && !chanHist && irc.metadataReady && irc.userMetadata) sendMetadata(chan,"SYNC")
                     val joinKey = if (nickEquals(nick, currentNick) && !chanHist) joinKeys.remove(casefold(chan)) else null
                     send(
                         IrcEvent.Joined(

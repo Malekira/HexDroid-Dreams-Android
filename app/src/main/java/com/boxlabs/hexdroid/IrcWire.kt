@@ -111,7 +111,8 @@ private fun hideChannelKey(args: String, modeIndex: Int, hide: (String) -> Strin
 /**
  * Strip credentials from a raw protocol line before it is shown or copied.
  */
-internal fun redactRawLine(line: String): String {
+internal fun redactRawLine(rawLine: String): String {
+    val line = redactAvatarTokens(rawLine)
     // Tags are never secret and can contain spaces in values, so split them off first.
     val tagPrefix: String
     val rest: String

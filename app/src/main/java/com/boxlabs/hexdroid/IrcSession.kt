@@ -145,13 +145,18 @@ class IrcSession(private val config: IrcConfig, private val rng: SecureRandom) {
      * it was already sent. Keys are in preference order, since the server stops at its subscription
      * limit.
      */
+    /** ChatZona's patched soju also exposes upstream user metadata. */
+    val userMetadata: Boolean get() = !sojuMetadata || isChatZonaHost(config.host)
+    val metadataReady: Boolean get() = hasCap("draft/metadata-2") &&
+        listOf("batch", "standard-replies").all { it !in serverCaps || hasCap(it) }
+
     fun takeMetadataSubLine(): String? {
         if (metadataSubSent) return null
-        if (!enabledCaps.contains("draft/metadata-2")) return null
+        if (!metadataReady) return null
         metadataSubSent = true
         // soju answers any other key with FAIL KEY_INVALID. soju.im/blocked stays off: soju
         // hides blocked users itself only from clients that don't subscribe to it.
-        if (sojuMetadata) return "METADATA * SUB soju.im/muted"
+        if (!userMetadata) return "METADATA * SUB soju.im/muted"
         // Keys we actually render, in preference order. The server stops at the
         // max-subs limit, so the most visible keys lead: display-name and avatar,
         // then colour and status, then the tap-sheet extras. bio trails since it's
@@ -325,7 +330,7 @@ class IrcSession(private val config: IrcConfig, private val rng: SecureRandom) {
             // allowed, so a cap enabled later via CAP NEW subscribes here regardless.
             // soju's subscription waits for its binding instead (see [sojuMetadata]).
             // "*" is the required self-target before a nick has been assigned.
-            if (!sojuMetadata && (metadataBeforeConnect() || registered)) {
+            if (userMetadata && (metadataBeforeConnect() || registered)) {
                 takeMetadataSubLine()?.let { out += IrcAction.Send(it); out += IrcAction.Send("METADATA * GET avatar avatar-url") }
             }
 
@@ -534,7 +539,11 @@ class IrcSession(private val config: IrcConfig, private val rng: SecureRandom) {
         // The spec REQUIRES the batch capability, and forbids requesting metadata-notify
         // alongside it (hexdroid never requests the deprecated metadata-notify at all).
         // Draft name only, same MUST NOT-unprefixed clause as the other WIP specs.
-        if (config.capPrefs.metadata2 && config.capPrefs.batch) req += "draft/metadata-2"
+        if (config.capPrefs.metadata2 && config.capPrefs.batch) {
+            req += "draft/metadata-2"
+            req += "batch"
+            req += "standard-replies"
+        }
 
         // draft/extended-isupport: ISUPPORT metadata before registration completes.
         // Its spec also carries the MUST NOT-use-unprefixed-name clause, so only the
