@@ -15,12 +15,23 @@ internal fun isVicioChatHost(host: String): Boolean {
  * src/services/avatar-policy.js). This MD5 is VicioChat's account-file
  * convention; it is never applied to ChatZona's versioned photo filenames.
  */
+private val accountAvatarLocations = object : LinkedHashMap<String,String>(32,.75f,true) {
+    override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String,String>) = size > 512
+}
+
 internal fun networkAccountAvatarUrl(host: String, account: String?): String? {
     val identity = account?.trim()?.takeIf { it.isNotEmpty() && it !in setOf("*","0") } ?: return null
     if (!isVicioChatHost(host)) return null
-    val digest = MessageDigest.getInstance("MD5").digest(identity.lowercase(Locale.ROOT).toByteArray(Charsets.UTF_8))
-        .joinToString("") { "%02x".format(it.toInt() and 255) }
-    return "https://www.viciochat.org/auth/assets/uploads/users/" + digest
+    val canonical = identity.lowercase(Locale.ROOT)
+    synchronized(accountAvatarLocations) { accountAvatarLocations[canonical]?.let { return it } }
+    val bytes = MessageDigest.getInstance("MD5").digest(canonical.toByteArray(Charsets.UTF_8))
+    val digest = buildString(32) {
+        val hex = "0123456789abcdef"
+        for (value in bytes) { val unsigned = value.toInt() and 255; append(hex[unsigned ushr 4]); append(hex[unsigned and 15]) }
+    }
+    val url = "https://www.viciochat.org/auth/assets/uploads/users/" + digest
+    synchronized(accountAvatarLocations) { accountAvatarLocations[canonical] = url }
+    return url
 }
 
 /** Host grants come only from the selected provider and user-configured/selected URLs. */
