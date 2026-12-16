@@ -418,7 +418,8 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
             // draft/metadata-2. Only the keys this client actually renders are
             // stored: an unbounded key-value store per nick would grow without
             // limit on a busy network, and nothing else reads it.
-            val mdKey = if (ev.key in setOf("avatar","avatar-url")) casefoldText(netId, ev.target.trim()) else ev.target.trim().lowercase()
+            val metadataTarget = if (ev.target == "*") _state.value.connections[netId]?.myNick.orEmpty() else ev.target.trim()
+            val mdKey = if (ev.key in setOf("avatar","avatar-url")) casefoldText(netId,metadataTarget) else metadataTarget.lowercase()
             if (mdKey.isNotEmpty()) {
                 when (ev.key) {
                     "display-name" -> setNetConn(netId) { st ->
@@ -434,7 +435,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
                         // A first GET can answer KEYNOTSET: no published key exists yet, so
                         // GECOS/template remain eligible. A previously announced key disappearing
                         // is a removal, and an existing removal tombstone remains authoritative.
-                        if (ev.absent && old == null) return
+                        if (ev.absent) return
                         val raw=sanitizeMetadataValue(ev.value,maxLen=2048)
                         val url=normalizeWebPhotoUrl(raw)
                         // Only an actual empty/deleted value withdraws a photo. A malformed
@@ -482,7 +483,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
                 // ownMetadata so the editor can pre-fill every field, not just the
                 // rendered ones. Single-target, so it stays bounded.
                 setNetConn(netId) { st ->
-                    if (!mdKey.equals(st.myNick, ignoreCase = true)) st
+                    if (casefoldText(netId,metadataTarget) != casefoldText(netId,st.myNick)) st
                     else {
                         val clean = sanitizeMetadataValue(ev.value, maxLen = 512)
                         st.copy(ownMetadata =

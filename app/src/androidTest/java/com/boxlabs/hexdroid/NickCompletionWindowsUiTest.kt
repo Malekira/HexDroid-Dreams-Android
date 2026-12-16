@@ -120,7 +120,7 @@ class NickCompletionWindowsUiTest {
 
     @Test fun noticeRecipientCompletionUsesTheButtonAndKeepsCommandsValid() {
         fixture(tabs = false)
-        state = state.copy(showBufferList = false,selectedBuffer = "$first::*server*",
+        state = state.copy(showBufferList = false,selectedBuffer = "$first::#demo",
             nicklists = mapOf("$first::#demo" to listOf("!Alice","+Alfred"),
                 "$second::&other" to listOf("AlienOtherNetwork")),
             settings = state.settings.copy(nickCompletion = NickCompletionStyle(
@@ -136,6 +136,22 @@ class NickCompletionWindowsUiTest {
             assertEquals("/notice Alice hola",commands.single())
             assertFalse(commands.single().any { it.isISOControl() })
         }
+    }
+
+    @Test fun activeRoomMatchesPrecedeContactsAndExcludeOtherRoomsAndNetworks() {
+        fixture(tabs = false)
+        state = state.copy(showBufferList = false,
+            nicklists = mapOf("$first::#demo" to listOf("Alzo"),"$first::#elsewhere" to listOf("Alberto")),
+            networks = state.networks.map { it.copy(notifyContacts = if (it.id == first) listOf("Alfa") else listOf("AlOtro")) })
+        compose.setContent { Chat(phone = true) }
+        val input = compose.onNodeWithTag("chat-input")
+        input.performTextReplacement("/notice Al")
+        compose.onNodeWithTag("nick-tab-button").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        input.assertTextEquals("/notice Alzo ")
+        compose.onNodeWithTag("nick-tab-button").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        input.assertTextEquals("/notice Alfa ")
+        compose.onNodeWithTag("nick-tab-button").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        input.assertTextEquals("/notice Alzo ")
     }
 
     @Test fun ownOperatorControlsAreAvailableOnTheOwnNickAndSendRealModeCommands() {

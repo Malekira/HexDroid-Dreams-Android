@@ -94,7 +94,8 @@ class CompactTopNavigationTest {
         privateTab.performTouchInput { longClick() }
         compose.onNodeWithText(context.getString(R.string.chat_cd_close_label, "DemoNick01")).performClick()
         compose.runOnIdle { assertEquals(listOf("/closekey $pv"), commands) }
-        compose.runOnIdle { state = state.copy(selectedBuffer = "$network::*server*") }
+        compose.runOnIdle { state = state.copy(selectedBuffer = "$network::*server*",
+            networks = state.networks.map { if (it.id == network) it.copy(notifyContacts = listOf("DemoNick01","DemoNick02")) else it }) }
         compose.onNodeWithTag("nick-tab-button").assertIsDisplayed().assertTextContains("Tab").assertIsEnabled()
         compose.onNodeWithTag("chat-input").performTextReplacement("/notice Demo")
         compose.onNodeWithTag("nick-tab-button").performClick()

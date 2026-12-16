@@ -45,7 +45,7 @@ class AccountAvatarPolicyTest {
         d = d.metadata("VisibleNick","avatar","","rfc1459")
         assertNull(d.url("VisibleNick","rfc1459"))
         d = d.metadata("VisibleNick","avatar",current,"rfc1459").metadata("VisibleNick","avatar",null,"rfc1459",absent = true)
-        assertNull(d.url("VisibleNick","rfc1459"))
+        assertEquals(current,d.url("VisibleNick","rfc1459"))
     }
     @Test fun secondaryMetadataNeverReloadsTheSameEffectivePhotoAndAccountsShareCurrentPublication() {
         val a = logged().metadata("VisibleNick","avatar",current,"rfc1459")

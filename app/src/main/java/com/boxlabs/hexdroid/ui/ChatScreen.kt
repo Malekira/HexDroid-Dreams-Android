@@ -733,12 +733,12 @@ fun ChatScreen(
      * Nicks offered by Tab and by the @ hint bar: a channel's member list, or the two people
      * in a private message, which has no member list of its own.
      */
-    val completionNicks = remember(selNetId, nicklist, state.nicklists, state.buffers.keys, state.networks, selBufName, myNick) {
-        val known = state.nicklists.filterKeys { it.startsWith(selNetId + "::") }.values.flatten()
-        val queries = state.buffers.keys.filter { it.startsWith(selNetId + "::") }.map { it.substringAfter("::") }
-            .filter { !it.startsWith("*") && !it.startsWith("DCCCHAT:") && it.firstOrNull()?.let { first -> first !in (selConn?.chanTypes ?: "#&!+") } == true }
-        nicklist + known + queries + state.networks.firstOrNull { it.id == selNetId }?.notifyContacts.orEmpty() +
-            listOfNotNull(selBufName.takeIf { isPrivateMessage },myNick.takeIf { it.isNotBlank() })
+    val completionContacts = state.networks.firstOrNull { it.id == selNetId }?.notifyContacts.orEmpty()
+    val completionMapping = selConn?.avatarCaseMapping ?: "rfc1459"
+    val completionNicks = remember(selected,nicklist,completionContacts,completionMapping) {
+        com.boxlabs.hexdroid.roomThenContactNicks(
+            if (isChannel) nicklist else listOfNotNull(selBufName.takeIf { isPrivateMessage }),
+            completionContacts,completionMapping)
     }
     val myDisplay = nicklist.firstOrNull { com.boxlabs.hexdroid.ircCasefold(baseNick(it),selConn?.avatarCaseMapping ?: "rfc1459") == com.boxlabs.hexdroid.ircCasefold(myNick,selConn?.avatarCaseMapping ?: "rfc1459") }
     val myPrefix = myDisplay?.let { nickPrefix(it) }
@@ -788,7 +788,8 @@ fun ChatScreen(
     val avatarProfile = state.networks.firstOrNull { it.id == selNetId }
     val isChatZona = avatarProfile != null && com.boxlabs.hexdroid.isChatZonaNetwork(avatarProfile.host, selConn?.serverNetworkName)
     val automaticChatZona = state.settings.chatZonaAvatarsEnabled
-    val configuredAvatarHost = com.boxlabs.hexdroid.avatarTemplateHost(state.settings.avatarTemplate)
+    val configuredAvatarHost = com.boxlabs.hexdroid.networkAvatarAllowedHost(avatarProfile?.host.orEmpty(),state.settings.avatarTemplate,
+        selConn?.let { it.accountAvatars.chosenAvatarUrl(it.myNick,it.avatarCaseMapping) })
     val avatarDownloadsAllowed = com.boxlabs.hexdroid.automaticAvatarDownloadsAllowed(
         state.settings.chatZonaAvatarsEnabled,state.settings.avatarWifiOnly,
         !state.settings.avatarWifiOnly || isOnWifi(androidx.compose.ui.platform.LocalContext.current),
@@ -796,7 +797,7 @@ fun ChatScreen(
     val accountPhotos = selConn?.accountAvatars ?: com.boxlabs.hexdroid.AccountAvatarDirectory()
     val avatarMapping = selConn?.avatarCaseMapping ?: "rfc1459"
     val metadataAvatars: Map<String,String> = if (avatarDownloadsAllowed)
-        accountPhotos.accounts.mapNotNull { (nick,account) -> accountPhotos.photos[account]?.url()?.let { nick to it } }.toMap()
+        accountPhotos.accounts.mapNotNull { (nick,account) -> accountPhotos.url(nick,avatarMapping)?.let { nick to it } }.toMap()
     else emptyMap()
     fun avatarScopeFor(nick: String): String = accountPhotos.scope(selNetId,baseNick(nick),avatarMapping)
     fun avatarFor(nick: String): String? {
@@ -3174,7 +3175,7 @@ fun ChatScreen(
                     return true
                 }
             }
-            val result = advanceNickCompletion(input.text, input.selection.start, completionNicks, nickCycle, backwards, state.settings.nickCompletion, selConn?.avatarCaseMapping ?: "rfc1459", savedStyle) ?: return false
+            val result = advanceNickCompletion(input.text, input.selection.start, completionNicks, nickCycle, backwards, state.settings.nickCompletion, selConn?.avatarCaseMapping ?: "rfc1459", savedStyle, preserveOrder = true) ?: return false
             input = TextFieldValue(result.text, TextRange(result.cursor))
             nickCycle = result
             return true
@@ -3194,7 +3195,7 @@ fun ChatScreen(
             // win on channels (user is mid-@mention). Subcommand hints win when
             // we're past the parent-command space. Command hints are the baseline.
             val liveCycle = nickCycle?.takeIf { it.text == input.text && it.cursor == input.selection.start }
-            val matches = (liveCycle?.prefix ?: nickQuery)?.let { completionMatches(completionNicks, it, selConn?.avatarCaseMapping ?: "rfc1459") }.orEmpty()
+            val matches = (liveCycle?.prefix ?: nickQuery)?.let { completionMatches(completionNicks, it, selConn?.avatarCaseMapping ?: "rfc1459",preserveOrder = true) }.orEmpty()
             // Suggestions never edit the draft until the user chooses one or presses Tab.
             if (state.settings.nickCompletion.enabled && matches.isNotEmpty() && cmdQuery == null && subCmdQuery == null) {
                 NickChoiceList(matches, liveCycle?.let { it.matches[it.index] }) { nick ->
