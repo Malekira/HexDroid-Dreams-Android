@@ -76,12 +76,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
-import com.boxlabs.hexdroid.INTRO_TOUR_VERSION
-import com.boxlabs.hexdroid.ui.tour.IntroTourOverlay
-import com.boxlabs.hexdroid.ui.tour.IntroTourActionId
-import com.boxlabs.hexdroid.ui.tour.LocalTourRegistry
-import com.boxlabs.hexdroid.ui.tour.TourRegistry
-import com.boxlabs.hexdroid.ui.tour.buildIntroTour
 
 @Composable
 fun AppRoot(
@@ -107,12 +101,6 @@ fun AppRoot(
 		)
 	}
 
-	val tourRegistry = remember { TourRegistry() }
-	var tourActive by rememberSaveable { mutableStateOf(false) }
-	var tourStepIndex by rememberSaveable { mutableStateOf(0) }
-	var tourReturnScreen by rememberSaveable { mutableStateOf<AppScreen?>(null) }
-	var tourSuppressedThisSession by rememberSaveable { mutableStateOf(false) }
-
 	// Android 17+: request ACCESS_LOCAL_NETWORK when user tries to connect to a LAN server.
 	var localNetworkPermissionNetId by remember { mutableStateOf<String?>(null) }
 	val requestLocalNetwork = rememberLauncherForActivityResult(
@@ -124,61 +112,7 @@ fun AppRoot(
 		else vm.dismissLocalNetworkWarning()
 	}
 
-	// Track whether the welcome screen was shown and completed this session.
-	var welcomeCompletedThisSession by rememberSaveable { mutableStateOf(false) }
 	LaunchedEffect(Unit) { vm.initScripts() }
-
-	// Show the welcome screen on first launch (before the tour).
-	// It's gated on settingsLoaded so we don't flash it before prefs are read.
-	val showWelcome = state.settingsLoaded &&
-		!state.settings.welcomeCompleted &&
-		!welcomeCompletedThisSession
-
-	// Keep the step list stable while the tour is running.
-	// (Dynamic insertion/removal can cause the tour to "jump" screens unexpectedly.)
-	val tourContext = LocalContext.current
-	val tourSteps = remember { buildIntroTour(tourContext) }
-	val currentTourStep = tourSteps.getOrNull(tourStepIndex).takeIf { tourActive }
-
-	val startTour: (auto: Boolean) -> Unit = { auto ->
-		// Remember where the user was so we can return them when the tour ends.
-		tourReturnScreen = state.screen
-		tourActive = true
-		tourStepIndex = 0
-		// Mark as seen immediately so it doesn't replay forever if the app is closed mid-tour,
-		// and so a user who skips it won't see it again on next startup.
-		if (state.settings.introTourSeenVersion < INTRO_TOUR_VERSION) {
-			vm.updateSettings { copy(introTourSeenVersion = INTRO_TOUR_VERSION) }
-		}
-	}
-
-	val finishTour: () -> Unit = {
-		tourSuppressedThisSession = true
-		tourActive = false
-		vm.updateSettings { copy(introTourSeenVersion = INTRO_TOUR_VERSION) }
-		tourReturnScreen?.let { vm.goTo(it) }
-		tourReturnScreen = null
-	}
-
-	// Auto-run on first launch (or after a tour bump).
-	LaunchedEffect(state.settingsLoaded, state.settings.introTourSeenVersion) {
-		if (state.settingsLoaded && !tourActive && !tourSuppressedThisSession && state.settings.introTourSeenVersion < INTRO_TOUR_VERSION && tourSteps.isNotEmpty()) {
-			startTour(true)
-		}
-	}
-
-	// Keep navigation in sync with the active tour step.
-	LaunchedEffect(tourActive, tourStepIndex, state.screen) {
-		if (!tourActive) return@LaunchedEffect
-		val desired = currentTourStep?.screen ?: return@LaunchedEffect
-		if (state.screen != desired) vm.goTo(desired)
-	}
-
-	// Clear stale target rects when the tour step changes, not on every screen change.
-	// Clearing on screen change was too aggressive: lazy-column items off-screen never
-	// re-register, leaving the registry permanently empty for those steps.
-	LaunchedEffect(tourStepIndex) { tourRegistry.targets.clear() }
-
 
     // Keep connection state in sync when returning to foreground.
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -249,25 +183,10 @@ fun AppRoot(
         Surface(modifier = Modifier.fillMaxSize()) {
         Box(modifier = Modifier.fillMaxSize()) {
 
-        // Welcome screen gate: shown before everything else on first launch.
-        if (showWelcome) {
-            WelcomeScreen(
-                onContinue = { langCode, nick ->
-                    vm.completeWelcome(langCode, nick)
-                    welcomeCompletedThisSession = true
-                }
-            )
-        } else {
-
-        CompositionLocalProvider(LocalDensity provides scaledDensity, LocalTourRegistry provides tourRegistry) {
-
-	            // Tour back handling: step back, or exit the tour on the first step.
-	            BackHandler(enabled = tourActive) {
-	                if (tourStepIndex > 0) tourStepIndex -= 1 else finishTour()
-	            }
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
 
 	            // Only intercept back when we have an in-app screen to pop.
-	            BackHandler(enabled = !tourActive && state.screen != AppScreen.CHAT &&
+	            BackHandler(enabled = state.screen != AppScreen.CHAT &&
                 (state.screen != AppScreen.NETWORKS || state.buffers.containsKey(state.selectedBuffer))) {
                 when (state.screen) {
                     AppScreen.NETWORK_EDIT -> vm.cancelEditNetwork()
@@ -339,8 +258,8 @@ fun AppRoot(
                     draftFor = vm::draftFor,
                     onDraftChanged = vm::saveDraft,
                     viewModel = vm,
-                    tourActive = tourActive,
-                    tourTarget = currentTourStep?.target,
+                    tourActive = false,
+                    tourTarget = null,
                 )
 
                 AppScreen.NETWORKS -> NetworksScreen(
@@ -367,8 +286,8 @@ fun AppRoot(
                     onToggleFavourite = vm::toggleFavourite,
                     bouncerActions = bouncerActions,
                     onDismissBouncerCloneMessage = vm::clearBouncerCloneMessage,
-                    tourActive = tourActive,
-                    tourTarget = currentTourStep?.target,
+                    tourActive = false,
+                    tourTarget = null,
                 )
 
                 AppScreen.NETWORK_EDIT -> NetworkEditScreen(
@@ -408,14 +327,12 @@ fun AppRoot(
                     state = state,
                     onBack = vm::backToChat,
                     onUpdate = vm::updateSettings,
-                    onRunTour = {
-	                        startTour(false)
-                    },
+                    onRunTour = {},
                     onOpenNetworks = { vm.goTo(AppScreen.NETWORKS) },
                     onOpenIgnoreList = vm::openIgnoreList,
                     onOpenScripts = { vm.goTo(AppScreen.SCRIPTS) },
-                    tourActive = tourActive,
-                    tourTarget = currentTourStep?.target,
+                    tourActive = false,
+                    tourTarget = null,
                     onExportBackup = { uri, passphrase, history -> vm.exportBackup(uri, passphrase, history) },
                     onMeasureLogs = vm::internalLogsSize,
                     onExportLogs = vm::exportInternalLogs,
@@ -478,32 +395,7 @@ fun AppRoot(
             }
 
 
-    val step = currentTourStep
-    if (tourActive && step != null) {
-        IntroTourOverlay(
-            step = step,
-            stepIndex = tourStepIndex,
-            stepCount = tourSteps.size,
-            registry = tourRegistry,
-            onBack = if (tourStepIndex > 0) ({ tourStepIndex -= 1 }) else null,
-            onNext = {
-                val next = tourStepIndex + 1
-                if (next >= tourSteps.size) {
-	                    finishTour()
-	                } else {
-	                    tourStepIndex = next
-	                }
-            },
-            onSkip = {
-	                finishTour()
-            },
-            onAction = { actionId ->
-                when (actionId) {
-                    IntroTourActionId.ADD_AFTERNET -> vm.addAfterNetDefaults()
-                }
-            },
-        )
-    }
+    PhotoLoginInvitationDialog(vm)
 
     if (state.screen == AppScreen.CHAT) {
         WhoisOverlay(state.whoisWindows, state.networks.associate { it.id to it.name },
@@ -525,7 +417,6 @@ fun AppRoot(
     }
 }
 
-        } // end else (welcome completed)
         } // end Box (TV safe-area inset)
         }
         }

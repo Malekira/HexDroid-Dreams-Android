@@ -671,6 +671,8 @@ internal fun IrcViewModel.appendConnStatus(
  * server buffer and DCC chats. The copies don't count as unread or notify, but are logged.
  */
 internal fun IrcViewModel.broadcastConnStatusToOtherBuffers(netId: String, text: String, from: String?) {
+    // Keep full diagnostics in Sistema; conversation copies are an explicit preference.
+    if (_state.value.settings.hideConnectionEvents) return
     val keys = _state.value.buffers.keys.filter { key ->
         val (kNetId, kBufName) = splitKey(key)
         kNetId == netId && !isPseudoBuffer(kBufName) && !isDccChatBufferName(kBufName)

@@ -389,33 +389,8 @@ private fun SettingsNavPanel(
         },
         onSelect = onSelect,
         modifier = modifier,
-        header = { IntroTourCard(onRunTour) },
+        header = {},
     )
-}
-
-/** The intro tour card, at the top of the category list or of the one page. */
-@Composable
-private fun IntroTourCard(onRunTour: () -> Unit) {
-    Card(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(stringResource(R.string.setting_intro_tour), style = MaterialTheme.typography.titleSmall)
-                Text(
-                    stringResource(R.string.setting_intro_tour_desc),
-                    style = MaterialTheme.typography.bodySmall
-                )
-            }
-            OutlinedButton(
-                onClick = onRunTour,
-                modifier = Modifier
-                    .tourTarget(TourTarget.SETTINGS_RUN_TOUR)
-                    .focusHighlight(RoundedCornerShape(50))
-            ) { Text(stringResource(R.string.run)) }
-        }
-    }
 }
 
 /** A category heading in the one-page layout. */
@@ -809,7 +784,6 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
 
 ) {
-            if (onePage) item { IntroTourCard(onRunTour) }
             if (onePage || current == SettingsCategory.APPEARANCE) {
             if (onePage) item(key = "hdr_APPEARANCE") { OnePageHeader(SettingsCategory.APPEARANCE) }
             item {
@@ -1028,6 +1002,8 @@ fun SettingsScreen(
             if (onePage) item(key = "hdr_MEDIA") { OnePageHeader(SettingsCategory.MEDIA) }
             item { OutlinedTextField(s.avatarTemplate, { value -> onUpdate { copy(avatarTemplate = value) } }, label = { Text("Plantilla de avatares HTTPS") }, supportingText = { Text("{nick}, {nickLower}, %nick% o %s · vacío desactiva el respaldo") }, modifier = Modifier.fillMaxWidth(), singleLine = true) }
             item { FullWidthSettingToggle("Carga automática de avatares", s.chatZonaAvatarsEnabled) { onUpdate { copy(chatZonaAvatarsEnabled = !chatZonaAvatarsEnabled) } } }
+            item { FullWidthSettingToggle("Preguntar por el login web del avatar al conectar", s.askAvatarWebLogin) { onUpdate { copy(askAvatarWebLogin = !askAvatarWebLogin) } } }
+            item { Text("El origen del avatar depende de cada red. El login web está disponible para ChatZona; las demás redes usan sus metadatos y mecanismos compatibles.", style = MaterialTheme.typography.bodySmall) }
             item { FullWidthSettingToggle("Avatares solo por Wi-Fi", s.avatarWifiOnly) { onUpdate { copy(avatarWifiOnly = !avatarWifiOnly) } } }
             item { Text("Las fotos usan sus propios controles de carga y Wi-Fi. Las vistas previas de enlaces se configuran aparte. Las conexiones con proxy no descargan avatares.", style = MaterialTheme.typography.bodySmall) }
             item { FullWidthSettingToggle("Avatares junto a los mensajes", s.chatZonaAvatarsInMessages) { onUpdate { copy(chatZonaAvatarsInMessages = !chatZonaAvatarsInMessages) } } }
@@ -1213,6 +1189,7 @@ fun SettingsScreen(
                     nickStyle = s.nickStyle,
                 )
             }
+            item { SettingToggle("Ocultar estado de conexión en conversaciones", s.hideConnectionEvents) { onUpdate { copy(hideConnectionEvents = !hideConnectionEvents) } } }
             item { SettingToggle(stringResource(R.string.setting_hide_motd), s.hideMotdOnConnect) { onUpdate { copy(hideMotdOnConnect = !hideMotdOnConnect) } } }
             item {
                 ChannelEventsCard(

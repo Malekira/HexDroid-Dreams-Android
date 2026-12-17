@@ -146,7 +146,7 @@ class IrcSession(private val config: IrcConfig, private val rng: SecureRandom) {
      * limit.
      */
     /** ChatZona's patched soju also exposes upstream user metadata. */
-    val userMetadata: Boolean get() = !sojuMetadata || isChatZonaHost(config.host)
+    val userMetadata: Boolean get() = !sojuMetadata || avatarNetworkPolicy(config.host).upstreamSojuMetadata
     val metadataReady: Boolean get() = hasCap("draft/metadata-2") &&
         listOf("batch", "standard-replies").all { it !in serverCaps || hasCap(it) }
 

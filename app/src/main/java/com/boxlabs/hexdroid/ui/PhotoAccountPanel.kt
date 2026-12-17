@@ -28,7 +28,7 @@ internal fun PhotoAccountPanel(networkId: String,viewModel: IrcViewModel,
     controller: PhotoAccountController=viewModel.photoAccounts) {
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val profile=ui.networks.firstOrNull { it.id==networkId } ?: return
-    if (!isChatZonaHost(profile.host)) return
+    if (avatarNetworkPolicy(profile.host).webAccount==null) return
     val connection=ui.connections[networkId]
     val account=connection?.accountAvatars?.account(connection.myNick,connection.avatarCaseMapping)
     val identity=account?.let { ownAvatarIdentity(networkId,profile.host,it) }.orEmpty()

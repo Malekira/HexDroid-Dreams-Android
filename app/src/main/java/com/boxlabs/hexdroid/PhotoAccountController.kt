@@ -18,6 +18,7 @@ internal data class PhotoAccountUi(val identity: String="",val account: String="
 internal data class PhotoAccountSnapshot(val network: String,val host: String,val account: String,val client: IrcClient) {
     val identity: String get()=ownAvatarIdentity(network,host,account)
 }
+internal data class PhotoLoginInvitation(val id: String,val snapshot: PhotoAccountSnapshot)
 internal data class PreparedAccountPhoto(val snapshot: PhotoAccountSnapshot,val bitmap: Bitmap)
 internal interface PhotoTokens {
     fun read(identity: String): String?
@@ -31,10 +32,31 @@ internal class StoredPhotoTokens(private val store: SecretStore): PhotoTokens {
 }
 internal class PhotoAccountController(
     private val vm: IrcViewModel,
-    api: PhotoAccountApi?=null,
+    api: WebPhotoAccountApi?=null,
     private val tokens: PhotoTokens=StoredPhotoTokens(SecretStore(vm.appContext)),
 ) {
-    private val service by lazy { api ?: PhotoAccountApi() }
+    private val services=java.util.concurrent.ConcurrentHashMap<WebAvatarService,WebPhotoAccountApi>()
+    private val injectedApi=api
+    private fun service(s: PhotoAccountSnapshot): WebPhotoAccountApi {
+        val provider=avatarNetworkPolicy(s.host).webAccount ?: throw PhotoAccountError("Esta red no dispone de login web de avatar.")
+        return injectedApi ?: services.getOrPut(provider) { when(provider) { WebAvatarService.CHATZONA -> PhotoAccountApi() } }
+    }
+    private val invitationState=MutableStateFlow<List<PhotoLoginInvitation>>(emptyList())
+    val invitations: StateFlow<List<PhotoLoginInvitation>> = invitationState
+    private val invited=mutableMapOf<String,Pair<IrcClient,String>>()
+    fun dismissInvitation(id: String) { invitationState.update { list -> list.filterNot { it.id==id } } }
+    fun acceptInvitation(id: String): Intent? {
+        val invitation=invitationState.value.firstOrNull { it.id==id } ?: return null
+        dismissInvitation(id)
+        return if(runCatching { verify(invitation.snapshot) }.isSuccess) beginLogin(invitation.snapshot.network) else null
+    }
+    private fun offerInvitation(s: PhotoAccountSnapshot) {
+        if(!vm._state.value.settings.askAvatarWebLogin || runCatching { verify(s) }.isFailure) return
+        val previous=invited[s.network]
+        if(previous!=null && previous.first===s.client && previous.second==s.account) return
+        invited[s.network]=s.client to s.account
+        invitationState.update { list -> list.filterNot { it.snapshot.network==s.network } + PhotoLoginInvitation(photoState(),s) }
+    }
     private val mutable=MutableStateFlow<Map<String,PhotoAccountUi>>(emptyMap())
     val state: StateFlow<Map<String,PhotoAccountUi>> = mutable
     private val jobs=mutableMapOf<String,Job>()
@@ -46,7 +68,7 @@ internal class PhotoAccountController(
     fun snapshot(net: String): PhotoAccountSnapshot {
         val profile=vm._state.value.networks.firstOrNull { it.id==net }
             ?: throw PhotoAccountError("Seleccioná una red guardada.")
-        if (!isChatZonaHost(profile.host)) throw PhotoAccountError("La cuenta web de fotos está disponible para ChatZona.")
+        if (avatarNetworkPolicy(profile.host).webAccount==null) throw PhotoAccountError("La cuenta web de fotos está disponible para ChatZona.")
         if (profile.proxyType!=ProxyType.NONE) throw PhotoAccountError("El acceso web a fotos está desactivado mientras usás proxy.")
         val conn=vm._state.value.connections[net]
         val account=conn?.accountAvatars?.account(conn.myNick,conn.avatarCaseMapping)
@@ -90,7 +112,10 @@ internal class PhotoAccountController(
             delay(300_000)
             if (challenge?.state==nonce) cancelLogin("El inicio de sesión web expiró.")
         }
-        Intent(vm.appContext,PhotoLoginActivity::class.java).putExtra("state",nonce)
+        when(avatarNetworkPolicy(s.host).webAccount) {
+            WebAvatarService.CHATZONA -> Intent(vm.appContext,PhotoLoginActivity::class.java).putExtra("state",nonce)
+            null -> throw PhotoAccountError("Esta red no dispone de login web de avatar.")
+        }
     } catch (e: PhotoAccountError) { message(net,e.message.orEmpty());null }
 
     fun cancelLogin(text: String="Inicio de sesión cancelado.") {
@@ -105,7 +130,7 @@ internal class PhotoAccountController(
         }
         challenge=null;challengeTimeout?.cancel();challengeTimeout=null
         run(pending.snapshot) { s ->
-            val profile=withContext(Dispatchers.IO) { service.account(token) }
+            val profile=withContext(Dispatchers.IO) { service(s).account(token) }
             verifyProfile(s,profile)
             withContext(Dispatchers.IO) { tokens.write(s.identity,token) }
             verify(s)
@@ -118,7 +143,7 @@ internal class PhotoAccountController(
         run(s) {
             val token=withContext(Dispatchers.IO) { tokens.read(s.identity) }
                 ?: throw PhotoAccountExpired()
-            val profile=withContext(Dispatchers.IO) { service.account(token) }
+            val profile=withContext(Dispatchers.IO) { service(s).account(token) }
             verifyProfile(s,profile);publish(s,profile)
         }
     }
@@ -194,16 +219,16 @@ internal class PhotoAccountController(
         if (jobs[s.network]?.isActive==true) { message(s.network,"Ya hay una operación de foto en curso.");return false }
         run(s) {
             val token=withContext(Dispatchers.IO) { tokens.read(s.identity) } ?: throw PhotoAccountExpired()
-            val profile=withContext(Dispatchers.IO) { service.account(token) }
+            val profile=withContext(Dispatchers.IO) { service(s).account(token) }
             verifyProfile(s,profile)
             val bytes=withContext(Dispatchers.IO) { encodeAccountPhoto(photo.bitmap,zoom,x,y) }
             verify(s)
-            val url=withContext(Dispatchers.IO) { service.upload(token,profile,bytes) }
+            val url=withContext(Dispatchers.IO) { service(s).upload(token,profile,bytes) }
             verify(s)
-            withContext(Dispatchers.IO) { service.update(token,profile,url) }
+            withContext(Dispatchers.IO) { service(s).update(token,profile,url) }
             verify(s)
             // Read the account again: the server can canonicalize/version the URL.
-            val current=withContext(Dispatchers.IO) { service.account(token) }
+            val current=withContext(Dispatchers.IO) { service(s).account(token) }
             verifyProfile(s,current);publish(s,current)
         }
         return true
@@ -216,12 +241,16 @@ internal class PhotoAccountController(
         if (previous!=null && previous.first===s.client && previous.second==s.account) return
         synced[net]=s.client to s.account
         vm.viewModelScope.launch {
-            if (withContext(Dispatchers.IO) { tokens.read(s.identity) }!=null && runCatching { verify(s) }.isSuccess)
-                refresh(net)
+            val token=withContext(Dispatchers.IO) { runCatching { tokens.read(s.identity) }.getOrNull() }
+            if(runCatching { verify(s) }.isSuccess) {
+                if(token!=null) refresh(net) else offerInvitation(s)
+            }
         }
     }
     fun onDisconnected(net: String) {
         synced.remove(net);jobs.remove(net)?.cancel()
+        invited.remove(net)
+        invitationState.update { list -> list.filterNot { it.snapshot.network==net } }
         if (challenge?.snapshot?.network==net) cancelLogin("La conexión IRC cambió. Volvé a conectar la cuenta web.")
         mutable.update { map -> map[net]?.let { map+(net to it.copy(busy=false)) } ?: map }
     }

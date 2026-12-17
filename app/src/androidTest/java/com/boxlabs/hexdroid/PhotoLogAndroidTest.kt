@@ -164,7 +164,9 @@ class PhotoLogAndroidTest {
     }
     @Test fun brandUsesHexDreamsNameAndTransparentLogoExterior() {
         val context=androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
-        assertEquals("HexDreams IRC",context.getString(R.string.personal_app_name))
+        assertEquals("DreamsIRC Android",context.getString(R.string.personal_app_name))
+        assertEquals("DreamsIRC Android",context.getString(R.string.app_name))
+        assertEquals("DreamsIRC Android",context.applicationInfo.loadLabel(context.packageManager).toString())
         val logo=android.graphics.BitmapFactory.decodeResource(context.resources,R.drawable.hexdroid_logo)
         assertTrue(logo.hasAlpha());assertEquals(0,Color.alpha(logo.getPixel(0,0)))
         assertEquals(0,Color.alpha(context.getColor(R.color.ic_launcher_background)))

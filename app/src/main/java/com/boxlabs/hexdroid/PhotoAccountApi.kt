@@ -41,7 +41,7 @@ internal class OfficialPhotoTransport: PhotoTransport {
         }
     }
 }
-internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPhotoTransport()) {
+internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPhotoTransport()): WebPhotoAccountApi {
     private fun request(path: String,token: String,body: ByteArray?=null,type: String?=null): JSONObject {
         try {
             val response=transport.request(path,token,body,type)
@@ -54,7 +54,7 @@ internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPho
         } catch (e: PhotoAccountError) { throw e }
         catch (_: Exception) { throw PhotoAccountError("No se pudo contactar con el servicio de fotos.") }
     }
-    fun account(token: String): PhotoProfile {
+    override fun account(token: String): PhotoProfile {
         val data=request("/api/get-account",token).optJSONObject("data")
             ?: throw PhotoAccountError("El servicio no devolvió el perfil de la cuenta.")
         val name=data.opt("name") as? String ?: throw PhotoAccountError("La cuenta no tiene nombre válido.")
@@ -69,7 +69,7 @@ internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPho
         return PhotoProfile(name,owner,avatar)
     }
     /** Uses the server's returned URL. The upload filename is never used to resolve the photo. */
-    fun upload(token: String,profile: PhotoProfile,png: ByteArray): String {
+    override fun upload(token: String,profile: PhotoProfile,png: ByteArray): String {
         require(png.size<=5*1024*1024)
         val params=linkedMapOf("owner" to profile.owner,"user" to profile.name,"application" to "chat_gratis",
             "tag" to "avatar","parent" to "CropperDivModal",
@@ -82,7 +82,7 @@ internal class PhotoAccountApi(private val transport: PhotoTransport=OfficialPho
         return normalizeWebPhotoUrl(value,legacy=true)?.let(::currentAccountAvatarUrl)
             ?: throw PhotoAccountError("El servicio no devolvió la URL vigente de la foto.")
     }
-    fun update(token: String,profile: PhotoProfile,url: String) {
+    override fun update(token: String,profile: PhotoProfile,url: String) {
         require(currentAccountAvatarUrl(url)!=null)
         val data=JSONObject().put("owner",profile.owner).put("name",profile.name).put("avatar",url).toString().toByteArray()
         request("/api/update-user?id="+photoEncode(profile.owner+"/"+profile.name)+"&columns=avatar",

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">HexDreams IRC</string>
+    <string name="app_name">@string/personal_app_name</string>
 
     <!-- Welcome / Setup Screen -->
     <string name="welcome_title">HexDreams IRCへようこそ</string>
