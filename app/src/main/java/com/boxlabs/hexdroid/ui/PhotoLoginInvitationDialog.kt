@@ -9,26 +9,27 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.boxlabs.hexdroid.IrcViewModel
+import com.boxlabs.hexdroid.PhotoAccountController
 
 @Composable
-internal fun PhotoLoginInvitationDialog(vm: IrcViewModel) {
-    val invitations by vm.photoAccounts.invitations.collectAsStateWithLifecycle()
+internal fun PhotoLoginInvitationDialog(vm: IrcViewModel,controller: PhotoAccountController=vm.photoAccounts) {
+    val invitations by controller.invitations.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
     val launcher=rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val data=result.data
-        vm.photoAccounts.finishLogin(data?.getStringExtra("state"),data?.getStringExtra("token"),data?.getStringExtra("error"))
+        controller.finishLogin(data?.getStringExtra("state"),data?.getStringExtra("token").takeIf { result.resultCode==android.app.Activity.RESULT_OK },data?.getStringExtra("error"))
     }
     val invitation=invitations.firstOrNull() ?: return
     LaunchedEffect(state.settings.askAvatarWebLogin) {
-        if(!state.settings.askAvatarWebLogin) invitations.forEach { vm.photoAccounts.dismissInvitation(it.id) }
+        if(!state.settings.askAvatarWebLogin) invitations.forEach { controller.dismissInvitation(it.id) }
     }
     if(!state.settings.askAvatarWebLogin) return
     val network=state.networks.firstOrNull { it.id==invitation.snapshot.network }?.name.orEmpty()
     AlertDialog(
-        onDismissRequest={vm.photoAccounts.dismissInvitation(invitation.id)},
+        onDismissRequest={controller.dismissInvitation(invitation.id)},
         title={Text("Foto de tu cuenta")},
         text={Text("¿Querés iniciar sesión en la web de ChatZona para recuperar y publicar tu avatar?\n\nRed: $network\nCuenta IRC: ${invitation.snapshot.account}\n\nEs opcional y no cambia tu login IRC.")},
-        confirmButton={TextButton(onClick={vm.photoAccounts.acceptInvitation(invitation.id)?.let { launcher.launch(it) }}) {Text("Conectar cuenta web")}},
-        dismissButton={TextButton(onClick={vm.photoAccounts.dismissInvitation(invitation.id)}) {Text("Ahora no")}},
+        confirmButton={TextButton(onClick={controller.acceptInvitation(invitation.id)?.let { launcher.launch(it) }}) {Text("Conectar cuenta web")}},
+        dismissButton={TextButton(onClick={controller.dismissInvitation(invitation.id)}) {Text("Ahora no")}},
     )
 }
