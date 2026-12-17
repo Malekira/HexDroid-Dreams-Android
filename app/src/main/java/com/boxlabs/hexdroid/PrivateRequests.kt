@@ -55,7 +55,8 @@ internal class PrivateRequestStore(ctx: Context) {
         }
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
     }
-    fun close() { helper.close() }
+    // Close must share the query monitor: SQLiteOpenHelper's lock does not cover rawQuery/use.
+    @Synchronized fun close() { helper.close() }
     @Synchronized fun authorized(id: String): Boolean = helper.readableDatabase.rawQuery("SELECT 1 FROM requests WHERE id=? AND authorized=1", arrayOf(id)).use { it.moveToFirst() }
     @Synchronized fun enqueue(id: String, network: String, nick: String, message: PendingPrivateMessage?, blocked: Boolean): Boolean {
         val db = helper.writableDatabase
