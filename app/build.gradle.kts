@@ -9,8 +9,8 @@ android {
         applicationId = "com.malekira.hexdroid.personal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 67
-        versionName = "1.0.28"
+        versionCode = 68
+        versionName = "1.0.29"
         buildConfigField("boolean", "LITE_BUILD", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -116,13 +116,12 @@ android {
             signingConfig = if (signingRequested) signingConfigs.getByName("release") else null
         }
     }
-    buildTypes.create("lite") {
+    buildTypes.create("standalone") {
         initWith(buildTypes.getByName("release"))
         applicationIdSuffix = ".debug"
         signingConfig = signingConfigs.getByName("debug")
         isDebuggable = false
         matchingFallbacks += "release"
-        buildConfigField("boolean", "LITE_BUILD", "true")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

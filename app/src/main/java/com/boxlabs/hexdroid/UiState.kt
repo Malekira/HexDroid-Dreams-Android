@@ -246,15 +246,17 @@ data class UiSettings(
      */
     val nicklistFontOffset: Int = 0,
     val showTopicBar: Boolean = true,
-    val hideMotdOnConnect: Boolean = false,
+    val hideMotdOnConnect: Boolean = true,
+    val hideConnectionEvents: Boolean = true,
+    val askAvatarWebLogin: Boolean = true,
     /** Channel events left out of chat. Your own nick changes and kicks always show. */
-    val hideJoins: Boolean = false,
-    val hideParts: Boolean = false,
-    val hideQuits: Boolean = false,
-    val hideNickChanges: Boolean = false,
-    val hideTopicChanges: Boolean = false,
-    val hideKicks: Boolean = false,
-    val hideModeChanges: Boolean = false,
+    val hideJoins: Boolean = true,
+    val hideParts: Boolean = true,
+    val hideQuits: Boolean = true,
+    val hideNickChanges: Boolean = true,
+    val hideTopicChanges: Boolean = true,
+    val hideKicks: Boolean = true,
+    val hideModeChanges: Boolean = true,
     /** Joins, parts, quits and nick changes show only for people who spoke in the last [smartFilterMinutes]. */
     val smartFilter: Boolean = false,
     val smartFilterMinutes: Int = 10,
@@ -266,8 +268,8 @@ data class UiSettings(
      * Hide the "is away" / "is back" lines from away-notify. Away state is still tracked for the
      * nicklist.
      */
-    val hideAwayNotify: Boolean = false,
-    val hideTopicOnEntry: Boolean = false,
+    val hideAwayNotify: Boolean = true,
+    val hideTopicOnEntry: Boolean = true,
     val defaultShowNickList: Boolean = true,
     val defaultShowBufferList: Boolean = true,
 
@@ -328,7 +330,7 @@ data class UiSettings(
     val logFolderUri: String? = null,
     val chatZonaAvatarsEnabled: Boolean = true,
     val avatarWifiOnly: Boolean = false,
-    val chatZonaAvatarsInMessages: Boolean = false,
+    val chatZonaAvatarsInMessages: Boolean = true,
     val avatarTemplate: String = DEFAULT_AVATAR_TEMPLATE,
     val logDailyFiles: Boolean = false,
     val logCombineConversations: Boolean = false,
@@ -369,7 +371,7 @@ data class UiSettings(
      */
     val ownNickColorInt: Int? = null,
 
-    val introTourSeenVersion: Int = 0,
+    val introTourSeenVersion: Int = INTRO_TOUR_VERSION,
     val mircColorsEnabled: Boolean = true,
     val ansiColorsEnabled: Boolean = true,
     /**
@@ -378,7 +380,7 @@ data class UiSettings(
      */
     val artDetectionEnabled: Boolean = true,
 
-    val welcomeCompleted: Boolean = false,
+    val welcomeCompleted: Boolean = true,
     val appLanguage: String? = null,
     val portraitNicklistOverlay: Boolean = true,
     // Same intent as nickPaneFracLandscape: start at the narrowest allowed.

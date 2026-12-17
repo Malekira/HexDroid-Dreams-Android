@@ -201,6 +201,50 @@ class PhotoAccountAndroidTest {
             } finally { file.delete() }
         }
     }
+    @Test fun loginInvitationUsesAuthenticatedAccountAndDoesNotRepeatUntilReconnect()=runBlocking {
+        withPhotoFixture { f ->
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true,askAvatarWebLogin=true)) }
+                f.controller.onAccountConfirmed(f.net)
+            }
+            f.until { f.controller.invitations.value.size==1 }
+            assertEquals("account",f.controller.invitations.value.single().snapshot.account)
+            assertTrue(f.transport.requests.isEmpty())
+            withContext(Dispatchers.Main) {
+                f.controller.dismissInvitation(f.controller.invitations.value.single().id)
+                f.controller.onAccountConfirmed(f.net)
+            }
+            delay(100)
+            assertTrue(f.controller.invitations.value.isEmpty())
+            withContext(Dispatchers.Main) {
+                f.controller.onDisconnected(f.net)
+                f.vm.runtimes[f.net]=IrcViewModel.NetRuntime(f.net,f.client())
+                f.controller.onAccountConfirmed(f.net)
+            }
+            f.until { f.controller.invitations.value.size==1 }
+            withContext(Dispatchers.Main) { f.controller.onDisconnected(f.net) }
+            assertTrue(f.controller.invitations.value.isEmpty())
+        }
+    }
+    @Test fun disabledInvitationAndOtherNetworkNeverOpenChatZonaLogin()=runBlocking {
+        withPhotoFixture { f ->
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true,askAvatarWebLogin=false)) }
+                f.controller.onAccountConfirmed(f.net)
+            }
+            delay(100)
+            assertTrue(f.controller.invitations.value.isEmpty())
+            withContext(Dispatchers.Main) {
+                f.controller.onDisconnected(f.net)
+                f.vm._state.update { it.copy(networks=it.networks.map { n -> if(n.id==f.net)n.copy(host="irc.other.example") else n },
+                    settings=it.settings.copy(askAvatarWebLogin=true)) }
+                f.controller.onAccountConfirmed(f.net)
+                assertNull(f.controller.beginLogin(f.net))
+            }
+            assertTrue(f.controller.invitations.value.isEmpty())
+            assertTrue(f.transport.requests.isEmpty())
+        }
+    }
     @Test fun linkedAccountAutomaticallyRefreshesOncePerConnectionAndRespectsAutomaticLoading()=runBlocking {
         withPhotoFixture { f ->
             withContext(Dispatchers.IO) { f.store.setPhotoAccountToken(f.identity,f.token) }

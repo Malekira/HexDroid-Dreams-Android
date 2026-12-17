@@ -21,7 +21,7 @@ private val accountAvatarLocations = object : LinkedHashMap<String,String>(32,.7
 
 internal fun networkAccountAvatarUrl(host: String, account: String?): String? {
     val identity = account?.trim()?.takeIf { it.isNotEmpty() && it !in setOf("*","0") } ?: return null
-    if (!isVicioChatHost(host)) return null
+    if (avatarNetworkPolicy(host).kind!=AvatarNetworkKind.VICIOCHAT) return null
     val canonical = identity.lowercase(Locale.ROOT)
     synchronized(accountAvatarLocations) { accountAvatarLocations[canonical]?.let { return it } }
     val bytes = MessageDigest.getInstance("MD5").digest(canonical.toByteArray(Charsets.UTF_8))

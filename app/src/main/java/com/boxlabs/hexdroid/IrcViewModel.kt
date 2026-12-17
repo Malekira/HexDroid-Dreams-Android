@@ -847,7 +847,7 @@ class IrcViewModel(
             }
         }
         viewModelScope.launch {
-            if (BuildConfig.LITE_BUILD) repo.ensureChatZonaOnly()
+            repo.ensureDreamsDefaults()
             repo.migrateLegacySecretsIfNeeded()
             repo.migrateLegacyQuitMessageIfNeeded()
             var prevLogFolderUri: String? = null
@@ -908,7 +908,7 @@ class IrcViewModel(
             }
         }
         viewModelScope.launch {
-            if (BuildConfig.LITE_BUILD) repo.ensureChatZonaOnly()
+            repo.ensureDreamsDefaults()
             repo.networksFlow.collect { nets ->
                 val st = _state.value
                 val active = st.activeNetworkId ?: nets.firstOrNull()?.id

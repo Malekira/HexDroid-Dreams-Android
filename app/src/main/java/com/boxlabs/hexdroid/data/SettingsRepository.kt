@@ -9,6 +9,8 @@ import com.boxlabs.hexdroid.CapPrefs
 import com.boxlabs.hexdroid.ChatFontStyle
 import com.boxlabs.hexdroid.SaslConfig
 import com.boxlabs.hexdroid.SaslMechanism
+import com.boxlabs.hexdroid.DREAMS_PRESENTATION_VERSION
+import com.boxlabs.hexdroid.withDreamsPresentationDefaults
 import com.boxlabs.hexdroid.UiSettings
 import com.boxlabs.hexdroid.ReplyDestination
 import kotlinx.coroutines.flow.Flow
@@ -352,8 +354,10 @@ class SettingsRepository(private val ctx: Context) {
                 customChatFontPath = o.optString("customChatFontPath", "").takeIf { it.isNotBlank() },
 
                 showTopicBar = o.optBoolean("showTopicBar", true),
-                hideTopicOnEntry = o.optBoolean("hideTopicOnEntry", false),
-                hideMotdOnConnect = o.optBoolean("hideMotdOnConnect", false),
+                hideTopicOnEntry = o.optBoolean("hideTopicOnEntry", true),
+                hideMotdOnConnect = o.optBoolean("hideMotdOnConnect", true),
+                hideConnectionEvents = o.optBoolean("hideConnectionEvents", true),
+                askAvatarWebLogin = o.optBoolean("askAvatarWebLogin", true),
                 defaultShowNickList = o.optBoolean("defaultShowNickList", true),
                 defaultShowBufferList = o.optBoolean("defaultShowBufferList", true),
 
@@ -361,18 +365,18 @@ class SettingsRepository(private val ctx: Context) {
                 nickPaneFracLandscape = o.optDouble("nickPaneFracLandscape", 0.05).toFloat(),
 
                 // Older settings hold one hideJoinPartQuit switch for all three.
-                hideJoins = o.optBoolean("hideJoins", o.optBoolean("hideJoinPartQuit", false)),
-                hideParts = o.optBoolean("hideParts", o.optBoolean("hideJoinPartQuit", false)),
-                hideQuits = o.optBoolean("hideQuits", o.optBoolean("hideJoinPartQuit", false)),
-                hideNickChanges = o.optBoolean("hideNickChanges", false),
-                hideTopicChanges = o.optBoolean("hideTopicChanges", false),
-                hideKicks = o.optBoolean("hideKicks", false),
-                hideModeChanges = o.optBoolean("hideModeChanges", false),
+                hideJoins = o.optBoolean("hideJoins", o.optBoolean("hideJoinPartQuit", true)),
+                hideParts = o.optBoolean("hideParts", o.optBoolean("hideJoinPartQuit", true)),
+                hideQuits = o.optBoolean("hideQuits", o.optBoolean("hideJoinPartQuit", true)),
+                hideNickChanges = o.optBoolean("hideNickChanges", true),
+                hideTopicChanges = o.optBoolean("hideTopicChanges", true),
+                hideKicks = o.optBoolean("hideKicks", true),
+                hideModeChanges = o.optBoolean("hideModeChanges", true),
                 smartFilter = o.optBoolean("smartFilter", false),
                 smartFilterMinutes = o.optInt("smartFilterMinutes", 10).coerceIn(1, 60),
                 hideHostnames = o.optBoolean("hideHostnames", false),
                 colorChannelEvents = o.optBoolean("colorChannelEvents", true),
-                hideAwayNotify = o.optBoolean("hideAwayNotify", false),
+                hideAwayNotify = o.optBoolean("hideAwayNotify", true),
 
                 highlightOnNick = o.optBoolean("highlightOnNick", true),
                 notifyMentionsWhileVisible = o.optBoolean("notifyMentionsWhileVisible", false),
@@ -413,7 +417,7 @@ class SettingsRepository(private val ctx: Context) {
                 logFolderUri = o.optString("logFolderUri", "").takeIf { it.isNotBlank() },
                 chatZonaAvatarsEnabled = o.optBoolean("chatZonaAvatarsEnabled", true),
                 avatarWifiOnly = o.optBoolean("avatarWifiOnly", false),
-                chatZonaAvatarsInMessages = o.optBoolean("chatZonaAvatarsInMessages", false),
+                chatZonaAvatarsInMessages = o.optBoolean("chatZonaAvatarsInMessages", true),
                 avatarTemplate = o.optString("avatarTemplate", com.boxlabs.hexdroid.DEFAULT_AVATAR_TEMPLATE),
                 logDailyFiles = o.optBoolean("logDailyFiles", false),
                 logCombineConversations = o.optBoolean("logCombineConversations", false),
@@ -441,8 +445,8 @@ class SettingsRepository(private val ctx: Context) {
                 mircColorsEnabled = o.optBoolean("mircColorsEnabled", true),
                 ansiColorsEnabled = o.optBoolean("ansiColorsEnabled", true),
                 artDetectionEnabled = o.optBoolean("artDetectionEnabled", true),
-                introTourSeenVersion = o.optInt("introTourSeenVersion", 0),
-                welcomeCompleted = o.optBoolean("welcomeCompleted", false),
+                introTourSeenVersion = o.optInt("introTourSeenVersion", com.boxlabs.hexdroid.INTRO_TOUR_VERSION),
+                welcomeCompleted = o.optBoolean("welcomeCompleted", true),
                 appLanguage = o.optString("appLanguage", "").takeIf { it.isNotBlank() },
                 portraitNicklistOverlay = o.optBoolean("portraitNicklistOverlay", true),
                 portraitNickPaneFrac = o.optDouble("portraitNickPaneFrac", 0.20).toFloat(),
@@ -493,6 +497,9 @@ class SettingsRepository(private val ctx: Context) {
         o.put("showTopicBar", s.showTopicBar)
         o.put("hideTopicOnEntry", s.hideTopicOnEntry)
         o.put("hideMotdOnConnect", s.hideMotdOnConnect)
+        o.put("hideConnectionEvents", s.hideConnectionEvents)
+        o.put("askAvatarWebLogin", s.askAvatarWebLogin)
+        o.put("dreamsPresentationVersion", com.boxlabs.hexdroid.DREAMS_PRESENTATION_VERSION)
         o.put("defaultShowNickList", s.defaultShowNickList)
         o.put("defaultShowBufferList", s.defaultShowBufferList)
 
@@ -889,28 +896,25 @@ class SettingsRepository(private val ctx: Context) {
 
     internal fun defaultNetworks(): List<NetworkProfile> = listOf(
         NetworkProfile(id = "ChatZona", name = "ChatZona", host = "irc.chatzona.org", port = 6697,
-            useTls = true, allowInvalidCerts = false, nick = "HexDreams", altNick = "HexDreams01",
-            username = "hexdreams", realname = "HexDreams IRC", saslEnabled = false,
+            useTls = true, allowInvalidCerts = false, nick = "DreamsIRC", altNick = "DreamsIRC01",
+            username = "dreamsirc", realname = "DreamsIRC Android", saslEnabled = false,
             saslMechanism = SaslMechanism.PLAIN, saslAuthcid = null, saslPassword = null,
             autoJoin = emptyList(), caps = CapPrefs())
     )
 
-    /** One-time Lite migration; retain the existing ChatZona identity, secrets and history ID. */
-    suspend fun ensureChatZonaOnly() {
-        val key = booleanPreferencesKey("chatzona_lite_network_v1")
+    /** Presentation changes never remove or rewrite saved network profiles or identities. */
+    suspend fun ensureDreamsDefaults() {
         ctx.dataStore.edit { prefs ->
-            if (prefs[key] == true) return@edit
-            val old = parseNetworks(prefs[Keys.NETWORKS_JSON])
-            val existing = old.firstOrNull { com.boxlabs.hexdroid.isChatZonaHost(it.host) }
-            val net = (existing ?: defaultNetworks().single()).copy(name = "ChatZona",
-                host = "irc.chatzona.org", port = 6697, useTls = true, allowInsecurePlaintext = false,
-                isBouncer = false, bouncerKind = com.boxlabs.hexdroid.BouncerKind.NONE)
-            prefs[Keys.NETWORKS_JSON] = toNetworksJson(listOf(net)).toString()
-            prefs[Keys.LAST_NETWORK_ID] = net.id
-            prefs[Keys.DESIRED_NETWORK_IDS_JSON] = "[]"
-            prefs[key] = true
+            val stored=prefs[Keys.SETTINGS_JSON]
+            val json=runCatching { JSONObject(stored ?: "{}") }.getOrElse { JSONObject() }
+            if (json.optInt("dreamsPresentationVersion",0)>=com.boxlabs.hexdroid.DREAMS_PRESENTATION_VERSION) return@edit
+            val updated=parseSettings(stored).withDreamsPresentationDefaults()
+            prefs[Keys.SETTINGS_JSON]=toSettingsJson(updated).toString()
         }
     }
+
+    /** Compatibility entry point: the former one-network migration is retired. */
+    suspend fun ensureChatZonaOnly() = ensureDreamsDefaults()
 
     private fun parseAutoJoinLine(line: String): AutoJoinChannel? {
         val t = line.trim()

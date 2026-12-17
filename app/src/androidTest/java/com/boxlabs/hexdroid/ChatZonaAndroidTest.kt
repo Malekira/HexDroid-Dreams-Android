@@ -49,7 +49,7 @@ class ChatZonaAndroidTest {
         }
     }
 
-    @Test fun liteMigrationPreservesChatZonaProfileAndAppliesOnlyOnce() = runBlocking {
+    @Test fun presentationMigrationPreservesAllNetworksAndDesiredConnections() = runBlocking {
         val repo = SettingsRepository(context)
         val old = repo.networksFlow.first()
         val oldDesired = repo.desiredNetworkIdsFlow.first()
@@ -61,14 +61,10 @@ class ChatZonaAndroidTest {
             repo.saveNetworks(listOf(other, existing))
             repo.setDesiredNetworkIds(setOf("other"))
             repo.ensureChatZonaOnly()
-            val saved = repo.networksFlow.first().single()
-            assertEquals("existing-cz", saved.id)
-            assertEquals("MySavedNick", saved.nick)
-            assertEquals("irc.chatzona.org", saved.host)
-            assertEquals(6697, saved.port)
-            assertTrue(saved.useTls)
-            assertTrue(repo.desiredNetworkIdsFlow.first().isEmpty())
-            repo.saveNetworks(listOf(saved, other))
+            val saved = repo.networksFlow.first()
+            assertEquals(listOf(other,existing),saved)
+            assertEquals(setOf("other"),repo.desiredNetworkIdsFlow.first())
+            assertEquals("MySavedNick",saved.single { it.id=="existing-cz" }.nick)
             repo.ensureChatZonaOnly()
             assertEquals(2, repo.networksFlow.first().size)
         } finally {
