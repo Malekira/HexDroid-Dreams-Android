@@ -70,7 +70,22 @@ class GitHubStore:
         return None if result is None else json.loads(result)
 
     def release(self):
-        return self.api(f"releases/tags/{VAULT_TAG}", missing=True)
+        # The by-tag endpoint is documented for published releases. Enumerate
+        # authenticated releases so the unpublished signing backup is included.
+        found = None
+        page = 1
+        while True:
+            releases = self.api(f"releases?per_page=100&page={page}")
+            if not isinstance(releases, list):
+                raise VaultError("No se pudo consultar el almacén privado de firma.")
+            for release in releases:
+                if release.get("tag_name") == VAULT_TAG:
+                    if found is not None:
+                        raise VaultError("Hay varios borradores de firma; no se elegirá ni reemplazará una identidad.")
+                    found = release
+            if len(releases) < 100:
+                return found
+            page += 1
 
     def identity(self):
         ref = self.api(f"git/ref/tags/{IDENTITY_TAG}", missing=True)
@@ -160,8 +175,18 @@ def main():
     password = os.environ.get("DREAMS_SIGNING_PASSWORD", "")
     store = GitHubStore(os.environ.get("GITHUB_REPOSITORY", ""), os.environ.get("GITHUB_SHA", ""))
     path, digest, backup_url = prepare_signing(store, password, args.directory)
+    # Read the saved copy back before producing any distributable APK. A missing
+    # private draft or unavailable backup is an error, never permission to rotate.
+    recovered, repeated, _ = prepare_signing(store, password, args.directory / "reuse-check")
+    if repeated != digest or recovered.read_bytes() != path.read_bytes():
+        raise VaultError("La copia guardada no reproduce la identidad de firma. No se publicará una APK.")
+    path.unlink()
+    path = recovered
     with open(os.environ["GITHUB_ENV"], "a") as out:
         out.write(f"KEYSTORE_FILE={path}\nKEYSTORE_PASSWORD={password}\nKEY_ALIAS={ALIAS}\nKEY_PASSWORD={password}\n")
+        # Debug, Android tests and the optimized .debug package must share one
+        # certificate, otherwise adb install -r (and phone updates) cannot work.
+        out.write(f"PERSONAL_DEBUG_KEYSTORE_FILE={path}\nPERSONAL_DEBUG_KEYSTORE_PASSWORD={password}\nPERSONAL_DEBUG_KEY_ALIAS={ALIAS}\n")
     with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
         out.write("## Firma permanente de Dreams\n")
         out.write(f"Huella pública SHA-256: `{digest}`\n\n")

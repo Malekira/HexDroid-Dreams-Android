@@ -9,8 +9,8 @@ android {
         applicationId = "com.malekira.hexdroid.personal"
         minSdk = 26
         targetSdk = 37
-        versionCode = 69
-        versionName = "1.0.30"
+        versionCode = 70
+        versionName = "1.0.31"
         buildConfigField("boolean", "LITE_BUILD", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -119,7 +119,12 @@ android {
     buildTypes.create("standalone") {
         initWith(buildTypes.getByName("release"))
         applicationIdSuffix = ".debug"
-        signingConfig = signingConfigs.getByName("debug")
+        // Distributable APKs never fall back to a freshly generated debug key.
+        signingConfig = when {
+            personalDebugFile != null -> signingConfigs.getByName("debug")
+            signingRequested -> signingConfigs.getByName("release")
+            else -> null
+        }
         isDebuggable = false
         matchingFallbacks += "release"
     }
