@@ -101,7 +101,8 @@ class Dreams130UiTest {
             compose.setContent { HexDroidIRCTheme { PersonalHistoryScreen(archive,{},profiles=profiles) } }
             compose.waitUntil(10000) { runCatching { !compose.onNodeWithTag("history-selector-Red").fetchSemanticsNode().config.contains(androidx.compose.ui.semantics.SemanticsProperties.Disabled) }.getOrDefault(false) }
             compose.onNodeWithTag("history-selector-Red").performClick()
-            compose.onAllNodesWithText(network).last().performClick()
+            val networkChoices=compose.onAllNodesWithText(network)
+            networkChoices[networkChoices.fetchSemanticsNodes().lastIndex].performClick()
             compose.onNodeWithTag("history-selector-Servidor").performClick()
             compose.onNodeWithText("a.example:6697").performClick()
             compose.onNodeWithTag("history-row-$a").assertIsDisplayed().assertTextContains("#only-a").assertTextContains("21/12/2026 06:25")

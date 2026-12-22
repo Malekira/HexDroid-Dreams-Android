@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -138,7 +140,7 @@ internal fun PersonalHistoryScreen(archive: HistoryArchive,back: ()->Unit,networ
         PersonalTopAppBar(title={Text(if(selected.isNotEmpty() && !opened)"${selected.size} seleccionadas" else "Historial")},
             navigationIcon={IconButton(onClick={if(opened)backToFiles() else if(selected.isNotEmpty())selected=emptySet() else back()}) {Text("←")}},
             actions={
-                if(!opened) IconButton(onClick={search=!search;if(!search)query=""},modifier=Modifier.testTag("history-search-toggle")) {Text("⌕")}
+                if(!opened) IconButton(onClick={search=!search;if(!search)query=""},modifier=Modifier.testTag("history-search-toggle")) {Icon(Icons.Default.Search,contentDescription=if(search)"Cerrar búsqueda" else "Buscar en el historial")}
                 Box {
                     IconButton(onClick={menu=true},modifier=Modifier.testTag("history-menu")) {Text("⋮")}
                     PersonalDropdownMenu(menu,{menu=false}) {
