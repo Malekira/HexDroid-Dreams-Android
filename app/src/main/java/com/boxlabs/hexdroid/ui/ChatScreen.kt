@@ -315,6 +315,7 @@ fun ChatScreen(
     onSaveModerationPrefs: ((String, com.boxlabs.hexdroid.data.ChannelPrefs) -> Unit)? = null,
     onOpenScripts: () -> Unit = {},
     onOpenLogViewer: (() -> Unit)? = null,
+    onOpenIgnored: (() -> Unit)? = null,
     scriptLaunchers: List<Pair<String, String>> = emptyList(),
     onRunLauncher: (command: String) -> Unit = {},
     onOpenNetworks: () -> Unit,
@@ -2365,39 +2366,37 @@ fun ChatScreen(
                             )
 
                             val entries = buildList {
-                                add(MenuEntry(stringResource(R.string.menu_channel_list)) { overflowExpanded = false; onOpenList() })
-                                if (onOpenLogViewer != null) add(MenuEntry("Visor de logs") { overflowExpanded = false; onOpenLogViewer() })
-                                if (viewModel != null && selNetId.isNotBlank() &&
-                                    viewModel.serverSupportsAccountReg(selNetId) &&
-                                    state.connections[selNetId]?.myAccount == null) {
-                                    add(MenuEntry(stringResource(R.string.menu_register_account)) {
-                                        overflowExpanded = false; showRegistration = true
+                                add(MenuEntry(stringResource(R.string.menu_channel_list)) { overflowExpanded=false;onOpenList() })
+                                add(MenuEntry(stringResource(R.string.contacts_notify),enabled=state.networks.any { it.id==selNetId }) {
+                                    overflowExpanded=false;showNotifyContacts=true
+                                })
+                                add(MenuEntry("Ignorados",enabled=state.networks.any { it.id==selNetId } && (onOpenIgnored!=null || viewModel!=null)) {
+                                    overflowExpanded=false
+                                    if(onOpenIgnored!=null) onOpenIgnored() else viewModel?.openIgnoreList()
+                                })
+                                if(onOpenLogViewer!=null) add(MenuEntry("Historial") { overflowExpanded=false;onOpenLogViewer() })
+                                add(MenuEntry(stringResource(R.string.quick_metadata),enabled=selNetId.isNotBlank() && (viewModel!=null || onOpenMetadata!=null)) {
+                                    overflowExpanded=false
+                                    if(onOpenMetadata!=null) onOpenMetadata() else showMetadataEditor=true
+                                })
+                                add(MenuEntry("Scripts") { overflowExpanded=false;onOpenScripts() })
+                                add(MenuEntry(stringResource(R.string.menu_networks)) { overflowExpanded=false;onOpenNetworks() })
+                                add(MenuEntry(stringResource(R.string.menu_settings)) { overflowExpanded=false;onOpenSettings() })
+                                add(MenuEntry(stringResource(R.string.menu_about)) { overflowExpanded=false;onAbout() })
+                                if(viewModel!=null && selNetId.isNotBlank() && viewModel.serverSupportsAccountReg(selNetId) &&
+                                    state.connections[selNetId]?.myAccount==null) add(MenuEntry(stringResource(R.string.menu_register_account)) {
+                                        overflowExpanded=false;showRegistration=true
                                     })
-                                }
-                                add(MenuEntry(stringResource(R.string.quick_metadata), enabled = selNetId.isNotBlank() && (viewModel != null || onOpenMetadata != null)) {
-                                    overflowExpanded = false
-                                    if (onOpenMetadata != null) onOpenMetadata() else showMetadataEditor = true
-                                })
-                                add(MenuEntry(stringResource(R.string.contacts_notify), enabled = state.networks.any { it.id == selNetId }) {
-                                    overflowExpanded = false; showNotifyContacts = true
-                                })
-                                add(MenuEntry(stringResource(R.string.menu_settings)) { overflowExpanded = false; onOpenSettings() })
-                                add(MenuEntry("Scripts") { overflowExpanded = false; onOpenScripts() })
-                                add(MenuEntry(stringResource(R.string.menu_networks)) { overflowExpanded = false; onOpenNetworks() })
-                                add(MenuEntry(stringResource(R.string.menu_about)) { overflowExpanded = false; onAbout() })
-                                if (isIrcOper) {
-                                    add(MenuEntry(stringResource(R.string.menu_ircop_tools)) { overflowExpanded = false; showIrcOpTools = true })
-                                }
-                                add(MenuEntry(
-                                    stringResource(R.string.menu_reconnect),
-                                    enabled = state.networks.isNotEmpty() && !state.connecting
-                                ) { overflowExpanded = false; onReconnect() })
-                                add(MenuEntry(stringResource(R.string.menu_disconnect)) { overflowExpanded = false; onDisconnect() })
-                                add(MenuEntry(stringResource(R.string.menu_exit)) { overflowExpanded = false; onExit() })
+                                if(isIrcOper) add(MenuEntry(stringResource(R.string.menu_ircop_tools)) { overflowExpanded=false;showIrcOpTools=true })
+                                add(MenuEntry(stringResource(R.string.menu_reconnect),enabled=state.networks.isNotEmpty() && !state.connecting) { overflowExpanded=false;onReconnect() })
+                                add(MenuEntry(stringResource(R.string.menu_disconnect)) { overflowExpanded=false;onDisconnect() })
+                                add(MenuEntry(stringResource(R.string.menu_exit)) { overflowExpanded=false;onExit() })
                             }
-                            // Dividers sit before Reconnect and before Exit, i.e. after
-                            // About (size-4) and after Disconnect (size-2).
-                            val dividerAfter = setOf(entries.size - 4, entries.size - 2)
+                            val dividerAfter=entries.mapIndexedNotNull { index,entry ->
+                                index.takeIf { entry.label=="Historial" || entry.label=="Scripts" ||
+                                    entry.label==stringResource(R.string.menu_about) && !isIrcOper ||
+                                    index==entries.size-4 }
+                            }.toSet()
 
                             // Budget: screen height less the top bar the menu hangs from,
                             // the system bars, the menu's own 8dp top/bottom padding, and
@@ -3157,9 +3156,19 @@ fun ChatScreen(
             parent to rest
         }
 
+        val completionRooms=com.boxlabs.hexdroid.joinedCompletionRooms(state,selNetId)
+        var roomCycle by remember(selected) { mutableStateOf<com.boxlabs.hexdroid.ChannelCompletion?>(null) }
         var nickCycle by remember(selected) { mutableStateOf<NickCompletion?>(null) }
         fun completeNick(backwards: Boolean): Boolean {
             if (!input.selection.collapsed || !state.settings.nickCompletion.enabled) return false
+            if(com.boxlabs.hexdroid.channelToken(input.text,input.selection.start)!=null ||
+                roomCycle?.let { it.text==input.text && it.cursor==input.selection.start }==true) {
+                val result=com.boxlabs.hexdroid.advanceChannelCompletion(input.text,input.selection.start,completionRooms,roomCycle,
+                    backwards,selConn?.avatarCaseMapping ?: "rfc1459") ?: return false
+                input=TextFieldValue(result.text,TextRange(result.cursor));roomCycle=result;nickCycle=null
+                return true
+            }
+            roomCycle=null
             if (cmdQuery != null && input.selection.start == input.text.length) {
                 val command = IRC_COMMANDS.firstOrNull { it.name.startsWith(cmdQuery,true) } ?: return false
                 val value = "/" + command.name + " "
@@ -3349,7 +3358,7 @@ fun ChatScreen(
             ) {
                 ComposerNavigationButton(
                     onClick = { completeNick(backwards = false); onTypingChanged(input.text); runCatching { inputFocus.requestFocus() } },
-                    enabled = state.settings.nickCompletion.enabled && (completionNicks.isNotEmpty() || cmdQuery != null || subCmdQuery != null),
+                    enabled = state.settings.nickCompletion.enabled && (completionNicks.isNotEmpty() || completionRooms.isNotEmpty() || cmdQuery != null || subCmdQuery != null),
                     description = stringResource(R.string.chat_complete_nick),
                     label = "Tab",
                     modifier = Modifier.testTag("nick-tab-button"),

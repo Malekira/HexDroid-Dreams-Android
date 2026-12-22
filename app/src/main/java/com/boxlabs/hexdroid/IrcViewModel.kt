@@ -2747,7 +2747,11 @@ fun startAddNetwork() {
         append(dest, from = null, text = "*** " + appContext.getString(R.string.vm_notif_unmuted, base), isLocal = true, doNotify = false)
     }
 
-    fun openIgnoreList() { goTo(AppScreen.IGNORE) }
+    fun openIgnoreList() {
+        val network=_state.value.selectedBuffer.substringBefore("::","").takeIf { id -> _state.value.networks.any { it.id==id } }
+        if(network!=null) _state.update { it.copy(activeNetworkId=network) }
+        goTo(AppScreen.IGNORE)
+    }
     // IRC event handling
 
     internal fun handleEvent(netId: String, ev: IrcEvent) {
