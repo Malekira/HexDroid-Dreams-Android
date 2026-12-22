@@ -45,6 +45,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -249,7 +251,7 @@ private fun NetworkRow(
                     Text(stringResource(R.string.networks_connect))
                 }
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick=onEdit,modifier=Modifier.testTag("network-settings-${profile.id}")) { Text("Ajustes") }
+                TextButton(onClick=onEdit,modifier=Modifier.testTag("network-settings-${profile.id}").semantics { contentDescription="Configuración de la red ${profile.name}" }) { Text("Ajustes") }
                 Box {
                     IconButton(onClick={menu=true},modifier=Modifier.testTag("network-menu-${profile.id}")) { Text("⋮") }
                     PersonalDropdownMenu(menu,{menu=false}) {
@@ -545,8 +547,11 @@ fun NetworksScreen(
                 navigationIcon = { IconButton(onClick = onBack, modifier = Modifier.focusHighlight()) { Text("←") } },
                 actions = {
                     IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.tourTarget(TourTarget.NETWORKS_SETTINGS).focusHighlight()
+                        onClick = { detailProfile?.let { onEdit(it.id) } },
+                        enabled = detailProfile != null,
+                        modifier = Modifier.testTag("network-active-settings")
+                            .semantics { contentDescription = "Configuración de la red " + (detailProfile?.name ?: "") }
+                            .tourTarget(TourTarget.NETWORKS_SETTINGS).focusHighlight()
                     ) { Text("⚙") }
                 }
             )

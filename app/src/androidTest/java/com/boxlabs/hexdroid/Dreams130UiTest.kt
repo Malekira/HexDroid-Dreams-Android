@@ -69,12 +69,17 @@ class Dreams130UiTest {
                 onDuplicate={actions+="duplicate:$it"},onDelete={actions+="delete:$it"},
                 onSetAutoConnect={id,on-> actions+="auto:$id:$on";state.value=state.value.copy(networks=state.value.networks.map {it.copy(autoConnect=on)})},
                 onSetShowInSidebar={_,_->},onConnect={},onDisconnect={},onAllowPlaintextConnect={},
-                onDismissPlaintextWarning={},onOpenSettings={})
+                onDismissPlaintextWarning={},onOpenSettings={actions+="app-settings"})
         } }
         compose.onNodeWithText("Conectado").assertIsDisplayed()
         compose.onNodeWithText("CAP ACK",substring=true).assertDoesNotExist()
         compose.onNodeWithTag("network-settings-a").performClick()
         compose.runOnIdle { assertTrue("edit:a" in actions) }
+        compose.onNodeWithTag("network-active-settings").performClick()
+        compose.runOnIdle {
+            assertEquals(2,actions.count { it=="edit:a" })
+            assertFalse("app-settings" in actions)
+        }
         compose.onNodeWithTag("network-menu-a").performClick()
         compose.onNodeWithText("Auto-conectar").performClick()
         compose.runOnIdle { assertTrue("auto:a:true" in actions) }

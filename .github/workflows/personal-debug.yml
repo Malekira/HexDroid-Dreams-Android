@@ -33,14 +33,82 @@ on:
       - feat/hexdreams-1.0.28-web-photo-account
       - feat/dreamsirc-android-1.0.29-defaults
       - feat/dreamsirc-1.0.30-history-networks
+      - fix/dreamsirc-1.0.31-stable-signing
   workflow_dispatch:
 
 permissions:
   contents: read
 
 jobs:
+  signing-validation:
+    name: Verify key reuse and Android updates with disposable keys
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37.0 build-tools;36.0.0 build-tools;37.0.0'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: false
+      - name: Build a disposable debug APK for signing tests only
+        run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest --build-cache --no-daemon --max-workers=2 --no-configuration-cache
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Verify same-key updates preserve data and different-key updates are rejected
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          script: python3 -B tools/test_dreams_signing_vault.py --apk app/build/outputs/apk/debug/app-debug.apk --apksigner "$ANDROID_HOME/build-tools/37.0.0/apksigner" --adb "$ANDROID_HOME/platform-tools/adb" --package com.malekira.hexdroid.personal.debug
+
+  signing-ready:
+    name: Require the permanent signing password
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check configuration without printing secrets
+        env:
+          DREAMS_SIGNING_PASSWORD: ${{ secrets.DREAMS_SIGNING_PASSWORD }}
+        shell: python
+        run: |
+          import os, pathlib, sys
+          sys.path.insert(0, "tools")
+          from dreams_signing_vault import validate_password
+          password = os.environ.get("DREAMS_SIGNING_PASSWORD", "")
+          if not password:
+              with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as out:
+                  out.write("Falta DREAMS_SIGNING_PASSWORD en Settings → Secrets and variables → Actions. No se generará ninguna APK con una firma temporal. Ver docs/DREAMS_SIGNING_SIMPLE.md.\n")
+              raise SystemExit("Configurá DREAMS_SIGNING_PASSWORD como secreto del repositorio para habilitar la firma permanente.")
+          validate_password(password)
+          print("Contraseña de firma configurada; su valor no se muestra.")
+
   debug-apk:
-    name: Build and upload installable APK
+    name: Build and upload installable APK with permanent identity
+    needs: [signing-validation, signing-ready]
+    permissions:
+      contents: write
+    concurrency:
+      group: dreams-signing-vault
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -63,30 +131,11 @@ jobs:
         with:
           cache-read-only: false
 
-      - name: Configure optional stable development signature
+      - name: Load and verify the permanent signing identity
         env:
-          PERSONAL_DEBUG_KEYSTORE_B64: ${{ secrets.PERSONAL_DEBUG_KEYSTORE_B64 }}
-          PERSONAL_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.PERSONAL_DEBUG_KEYSTORE_PASSWORD }}
-          PERSONAL_DEBUG_KEY_ALIAS: ${{ secrets.PERSONAL_DEBUG_KEY_ALIAS }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          if [[ -n "$PERSONAL_DEBUG_KEYSTORE_B64$PERSONAL_DEBUG_KEYSTORE_PASSWORD$PERSONAL_DEBUG_KEY_ALIAS" ]]; then
-            test -n "$PERSONAL_DEBUG_KEYSTORE_B64" && test -n "$PERSONAL_DEBUG_KEYSTORE_PASSWORD" && test -n "$PERSONAL_DEBUG_KEY_ALIAS"
-            [[ "$PERSONAL_DEBUG_KEYSTORE_PASSWORD" != *$'\n'* && "$PERSONAL_DEBUG_KEYSTORE_PASSWORD" != *$'\r'* ]]
-            [[ "$PERSONAL_DEBUG_KEY_ALIAS" != *$'\n'* && "$PERSONAL_DEBUG_KEY_ALIAS" != *$'\r'* ]]
-            umask 077
-            printf '%s' "$PERSONAL_DEBUG_KEYSTORE_B64" | base64 --decode > "$RUNNER_TEMP/personal-debug.keystore"
-            {
-              echo "PERSONAL_DEBUG_KEYSTORE_FILE=$RUNNER_TEMP/personal-debug.keystore"
-              echo "PERSONAL_DEBUG_KEYSTORE_PASSWORD=$PERSONAL_DEBUG_KEYSTORE_PASSWORD"
-              echo "PERSONAL_DEBUG_KEY_ALIAS=$PERSONAL_DEBUG_KEY_ALIAS"
-            } >> "$GITHUB_ENV"
-            echo 'Firma de desarrollo estable configurada mediante GitHub Secrets.' >> "$GITHUB_STEP_SUMMARY"
-          else
-            echo '::warning::No stable debug signing secrets configured. This APK uses a new development key and may not update an earlier installation. Back up first; never uninstall without exporting your data.'
-            echo 'Firma debug temporal: puede requerir reinstalación. Exportá ajustes, scripts e historiales antes de desinstalar la versión anterior.' >> "$GITHUB_STEP_SUMMARY"
-          fi
+          GH_TOKEN: ${{ github.token }}
+          DREAMS_SIGNING_PASSWORD: ${{ secrets.DREAMS_SIGNING_PASSWORD }}
+        run: python3 -B tools/dreams_signing_vault.py --directory "$RUNNER_TEMP/dreams-signing"
 
       - name: Build debug APK and run unit tests
         run: bash ./gradlew :app:assembleDebug :app:testDebugUnitTest :app:assembleDebugAndroidTest --build-cache --no-daemon --max-workers=2 --no-configuration-cache
@@ -169,50 +218,50 @@ jobs:
                           out.write(f"\n```text\n{identity}: {(failure.text or failure.get('message', ''))[:6000]}\n```\n")
                           diagnostic = identity + ': ' + (failure.text or failure.get('message', ''))[:4000]
                           print('::error::' + diagnostic.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A'))
-          if os.environ.get('GITHUB_REF_NAME') in ('feat/personal-phase3', 'feat/hexdroid-dreams-release', 'feat/dreams-1.0.4', 'fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+          if os.environ.get('GITHUB_REF_NAME') in ('feat/personal-phase3', 'feat/hexdroid-dreams-release', 'feat/dreams-1.0.4', 'fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
               sources = [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/Dreams130PolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/Dreams130UiTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/DreamsDefaultsPolicyTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/PhotoAccountPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/PhotoAccountAndroidTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/PhotoAccountPanelAndroidTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/PhotoAccountProtocolAndroidTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/PersonalPhase3Test.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/CurrentWebAvatarTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/ServiceAccountAvatarAndroidTest.kt')]
               sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/NickCompletionCustomizationTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/IrcOnlyCompletionTest.kt')]
               sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/IrcCompletionEditorAndroidTest.kt')]
               sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['NickCompletionWindowsUiTest.kt', 'ConversationWindowsAndroidTest.kt']]
               sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['PersonalPhase3StorageTest.kt', 'PersonalPhase3UiTest.kt', 'PersonalPhase3PrivateFlowTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.4', 'fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.4', 'fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/Dreams104Test.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['Dreams104AndroidTest.kt', 'Dreams104UiTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('fix/dreams-history-backup', 'feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/ConversationBackupTest.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['ConversationBackupAndroidTest.kt', 'ConversationBackupUiTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.6', 'feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid', name) for name in ['ComposerRecallTest.kt', 'ChannelTopicTest.kt']]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['Dreams106InputTest.kt', 'Dreams106TopicUiTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.7', 'feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/Dreams107FormatTest.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['Dreams107UiTest.kt', 'Dreams107StorageTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.8', 'feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/Dreams108FormatTest.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/Dreams108UiTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.9', 'feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/Dreams109DisconnectTest.kt')]
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid', name) for name in ['Dreams109HistoryLayoutTest.kt', 'Dreams109AvatarTest.kt']]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['Dreams109HistoryTest.kt', 'Dreams109UiTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.10', 'feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/Dreams110SidebarTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.11', 'feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/Dreams111AvatarTest.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/Dreams111AvatarUiTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.12-chat-navigation', 'feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/ui/ConversationNavigationTest.kt')]
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid', name) for name in ['ChatBackRegressionTest.kt', 'ChatHistoryRegressionTest.kt', 'ChatNavigationRegressionTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.13-top-tabs', 'feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/CompactTopNavigationTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/dreams-1.0.14-photos-log-viewer', 'feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/PhotoLogPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/PhotoLogAndroidTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/hexdreams-1.0.15-avatar-compat', 'feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid', name) for name in ['HexDreamsAvatarPolicyTest.kt','HexDreamsAvatarProtocolTest.kt']]
-              if os.environ.get('GITHUB_REF_NAME') in ('feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('feat/hexdreams-1.0.16-certificate-approval', 'fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/TlsCertificateApprovalTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/CertificateApprovalUiTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('fix/hexdreams-1.0.17-stable-avatars-no-tabs', 'fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/StableAvatarUiTest.kt')]
-              if os.environ.get('GITHUB_REF_NAME') in ('fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks'):
+              if os.environ.get('GITHUB_REF_NAME') in ('fix/hexdreams-1.0.18-avatar-loading', 'feat/hexdreams-1.0.19-nicks-mentions-system', 'feat/hexdreams-1.0.20-irc-editor-no-transfers', 'feat/hexdreams-1.0.21-chatzona-lite', 'feat/hexdreams-1.0.22-tab-metadata-contacts', 'feat/hexdreams-1.0.23-notify-colors-settings', 'feat/hexdreams-1.0.25-account-avatars-moderation', 'fix/hexdreams-1.0.26-account-photos-tab', 'fix/hexdreams-1.0.27-current-account-avatars', 'feat/hexdreams-1.0.28-web-photo-account', 'feat/dreamsirc-android-1.0.29-defaults', 'feat/dreamsirc-1.0.30-history-networks', 'fix/dreamsirc-1.0.31-stable-signing'):
                   sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/AvatarLoadingPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/AvatarLoadingAndroidTest.kt')]
               sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/ChatZonaPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/ChatZonaAndroidTest.kt')]
               sources += [pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/ContactsCompletionPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/ContactsCompletionAndroidTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/AccountAvatarPolicyTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/AccountAvatarAndroidTest.kt'), pathlib.Path('app/src/test/java/com/boxlabs/hexdroid/AccountPhotoRecoveryTest.kt'), pathlib.Path('app/src/androidTest/java/com/boxlabs/hexdroid/OwnAccountAvatarAndroidTest.kt')]
@@ -249,7 +298,8 @@ jobs:
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/standalone/app-standalone.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk"
+          mkdir -p apk-download
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose --print-certs "$apk" | tee apk-download/SIGNATURE.txt
           "$ANDROID_HOME/build-tools/37.0.0/aapt2" dump badging "$apk" > "$RUNNER_TEMP/apk-badging.txt"
           grep -F "package: name='com.malekira.hexdroid.personal.debug'" "$RUNNER_TEMP/apk-badging.txt"
           grep -F "application-label:'DreamsIRC Android'" "$RUNNER_TEMP/apk-badging.txt"
@@ -271,7 +321,7 @@ jobs:
       - name: Remove signing material from the runner
         if: always()
         shell: bash
-        run: rm -f "$RUNNER_TEMP/personal-debug.keystore"
+        run: rm -rf "$RUNNER_TEMP/dreams-signing"
 
       - name: Write download instructions
         env:
@@ -284,7 +334,8 @@ jobs:
             echo
             echo 'Inicia sesión en GitHub, descarga el ZIP y extráelo con Mis archivos de Samsung.'
             echo 'Abre DreamsIRC-Android.apk y autoriza la instalación desde esa fuente si Android lo solicita.'
-            echo 'La APK usa com.malekira.hexdroid.personal.debug y convive con HexDroid oficial.'
+            echo 'La APK usa com.malekira.hexdroid.personal.debug y una identidad permanente. Las próximas versiones actualizan esta instalación.'
+            echo 'Si la instalación anterior tenía una clave temporal, exportá tus datos antes de la migración única.'
             echo "Código compilado: $GITHUB_SHA"
             echo 'El archivo estará disponible durante 30 días. No se publica ninguna clave privada.'
           } >> "$GITHUB_STEP_SUMMARY"
