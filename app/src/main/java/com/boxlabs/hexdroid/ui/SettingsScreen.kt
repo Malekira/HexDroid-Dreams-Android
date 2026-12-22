@@ -372,6 +372,7 @@ private fun SettingsNavPanel(
     rail: Boolean,
     onSelect: (SettingsCategory) -> Unit,
     onRunTour: () -> Unit,
+    initialCategory: SettingsCategory? = null,
     modifier: Modifier = Modifier,
 ) {
     SectionRail(
@@ -579,7 +580,8 @@ fun SettingsScreen(
     // Two level navigation: a rail beside the content on TV and tablets, a hub page
     // that opens one category at a time on phones.
     val railLayout = useSideRailNav()
-    var picked by rememberSaveable { mutableStateOf<SettingsCategory?>(null) }
+    var picked by rememberSaveable { mutableStateOf<SettingsCategory?>(initialCategory) }
+    LaunchedEffect(initialCategory) { initialCategory?.let { picked=it } }
     LaunchedEffect(picked) {
         if (picked == SettingsCategory.SCRIPTS) { picked = null; onOpenScripts() }
     }
@@ -1362,20 +1364,6 @@ fun SettingsScreen(
             if (onePage) item(key = "hdr_IRC") { OnePageHeader(SettingsCategory.IRC) }
 
 
-            item {
-                Card(Modifier.fillMaxWidth()) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(stringResource(R.string.setting_ignore_list), style = MaterialTheme.typography.titleSmall)
-                            Text(stringResource(R.string.setting_ignore_list_desc), style = MaterialTheme.typography.bodySmall)
-                        }
-                        OutlinedButton(onClick = onOpenIgnoreList, modifier = Modifier.focusHighlight(RoundedCornerShape(50))) { Text(stringResource(R.string.manage)) }
-                    }
-                }
-            }
 
 
             item {
@@ -1736,6 +1724,21 @@ fun SettingsScreen(
 
             if (onePage || current == SettingsCategory.PRIVACY) {
             if (onePage) item(key = "hdr_PRIVACY") { OnePageHeader(SettingsCategory.PRIVACY) }
+            item {
+                Card(Modifier.fillMaxWidth()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(stringResource(R.string.setting_ignore_list), style = MaterialTheme.typography.titleSmall)
+                            Text(stringResource(R.string.setting_ignore_list_desc), style = MaterialTheme.typography.bodySmall)
+                        }
+                        OutlinedButton(onClick = onOpenIgnoreList, modifier = Modifier.focusHighlight(RoundedCornerShape(50))) { Text(stringResource(R.string.manage)) }
+                    }
+                }
+            }
+
             item { DreamsChatSettings(state, onUpdate, onNativePrivateMode, onProfileAvatar) }
 
             item {

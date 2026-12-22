@@ -38,7 +38,7 @@ internal fun safeHistoryText(buffer: String, text: String): String? {
         .replace(Regex("(?i)([a-z][a-z0-9+.-]*://)[^\\s/@]+:[^\\s/@]+@"), "$1[REDACTADO]@")
 }
 
-data class HistoryConversation(val path: String, val bytes: Long)
+data class HistoryConversation(val path: String, val bytes: Long, val lastMessageAt: Long=0L)
 
 /** Streaming utilities: history size never sets a scrollback or retention limit. */
 internal object HistoryFiles {
@@ -49,7 +49,7 @@ internal object HistoryFiles {
         return f
     }
     fun list(root: File): List<HistoryConversation> = root.walkTopDown().filter { it.isFile && it.extension == "txt" && it.relativeTo(root).invariantSeparatorsPath.split('/').size == 2 }
-        .map { HistoryConversation(it.relativeTo(root).invariantSeparatorsPath, it.length()) }.sortedBy { it.path }.toList()
+        .map { HistoryConversation(it.relativeTo(root).invariantSeparatorsPath, it.length(),historyLastTime(it)) }.sortedBy { it.path }.toList()
     fun page(root: File, path: String, query: String, offset: Long, size: Int = 100): HistoryPage =
         readLogPage(resolve(root, path).reader(Charsets.UTF_8), query, offset, size)
     fun export(root: File, paths: Set<String>, out: OutputStream) {
@@ -127,7 +127,32 @@ internal class HistoryArchive(ctx: Context) {
         db.writableDatabase.execSQL("UPDATE seeded SET bytes=? WHERE path=?", arrayOf<Any>(file.length(), path))
         return true
     }
-    fun close() { db.close() }
+    @Synchronized fun close() { db.close() }
+    private var sourceCache: MutableMap<String,HistorySource>?=null
+    @Synchronized fun sources(): Map<String,HistorySource> {
+        if(sourceCache==null) {
+            val catalog=java.io.File(root.parentFile,"history-sources.json")
+            sourceCache=runCatching {
+                val json=org.json.JSONObject(android.util.AtomicFile(catalog).openRead().bufferedReader().use { it.readText() })
+                json.keys().asSequence().associateWith { key ->
+                    val item=json.getJSONObject(key)
+                    HistorySource(key,item.getString("network"),item.getString("server"),item.optString("connection"))
+                }.toMutableMap()
+            }.getOrElse { mutableMapOf() }
+        }
+        return sourceCache!!.toMap()
+    }
+    @Synchronized fun registerSource(source: HistorySource) {
+        val current=sources().toMutableMap()
+        if(current[source.folder]==source) return
+        current[source.folder]=source
+        val json=org.json.JSONObject()
+        current.forEach { (key,item) -> json.put(key,org.json.JSONObject().put("network",item.network).put("server",item.server).put("connection",item.connection)) }
+        val atomic=android.util.AtomicFile(java.io.File(root.parentFile,"history-sources.json"))
+        val out=atomic.startWrite()
+        try { out.write(json.toString().toByteArray(Charsets.UTF_8));atomic.finishWrite(out);sourceCache=current }
+        catch(e: Exception) { atomic.failWrite(out);throw e }
+    }
     @Synchronized fun migrateLegacy(source: File, path: String) {
         val destination = HistoryFiles.resolve(root, path)
         if (source.exists() && !destination.exists() && source.canonicalFile != destination.canonicalFile) {

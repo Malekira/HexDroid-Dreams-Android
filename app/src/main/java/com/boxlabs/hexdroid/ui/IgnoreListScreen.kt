@@ -69,7 +69,6 @@ private val IGNORE_TYPE_LABELS = listOf(
     IgnoreType.NOTICES to R.string.ignore_type_notices,
     IgnoreType.CTCP to R.string.ignore_type_ctcp,
     IgnoreType.INVITES to R.string.ignore_type_invites,
-    IgnoreType.DCC to R.string.ignore_type_dcc,
     IgnoreType.EVENTS to R.string.ignore_type_events,
 )
 
@@ -104,7 +103,7 @@ fun IgnoreListScreen(
     Scaffold(
         topBar = {
             PersonalTopAppBar(
-                title = { Text(stringResource(R.string.ignore_title)) },
+                title = { Text("Privacidad · Ignorados") },
                 navigationIcon = { IconButton(onClick = onBack, modifier = Modifier.tvInitialFocus().focusHighlight()) { Text("←") } },
             )
         }

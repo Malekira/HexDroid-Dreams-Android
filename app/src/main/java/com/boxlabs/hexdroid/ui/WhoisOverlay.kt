@@ -41,13 +41,17 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.ui.platform.LocalContext
+import com.boxlabs.hexdroid.*
 import com.boxlabs.hexdroid.R
 import com.boxlabs.hexdroid.WhoisWindow
 import kotlin.math.roundToInt
 
 /** An ordinary Compose child: no Dialog, OS overlay, navigation or IRC buffer. */
 @Composable
-fun WhoisOverlay(windows: List<WhoisWindow>, networks: Map<String, String>, onMinimize: (Long, Boolean) -> Unit, onClose: (Long) -> Unit, onMove: (Long, Float, Float) -> Unit) {
+fun WhoisOverlay(windows: List<WhoisWindow>, networks: Map<String, String>, onMinimize: (Long, Boolean) -> Unit, onClose: (Long) -> Unit, onMove: (Long, Float, Float) -> Unit, avatarState: UiState? = null) {
     if (windows.isEmpty()) return
     val active = windows.lastOrNull { !it.minimized }
     val clipboard = LocalClipboardManager.current
@@ -91,6 +95,7 @@ fun WhoisOverlay(windows: List<WhoisWindow>, networks: Map<String, String>, onMi
                             }.padding(start = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
+                            avatarState?.let { WhoisAvatar(window,it) }
                             Column(Modifier.weight(1f)) {
                                 Text("WHOIS — ${window.nick}", style = MaterialTheme.typography.titleMedium)
                                 Text(networks[window.network] ?: window.network, style = MaterialTheme.typography.labelSmall)
@@ -142,4 +147,25 @@ fun WhoisOverlay(windows: List<WhoisWindow>, networks: Map<String, String>, onMi
             }
         }
     }
+}
+
+@Composable
+private fun WhoisAvatar(window: WhoisWindow,state: UiState) {
+    if(!state.settings.chatZonaAvatarsEnabled) return
+    val profile=state.networks.firstOrNull { it.id==window.network } ?: return
+    val conn=state.connections[window.network] ?: return
+    val context=LocalContext.current
+    val allowed=automaticAvatarDownloadsAllowed(state.settings.chatZonaAvatarsEnabled,state.settings.avatarWifiOnly,
+        !state.settings.avatarWifiOnly || isOnWifi(context),profile.proxyType!=com.boxlabs.hexdroid.connection.ProxyType.NONE)
+    val host=networkAvatarAllowedHost(profile.host,state.settings.avatarTemplate,
+        conn.accountAvatars.chosenAvatarUrl(window.nick,conn.avatarCaseMapping))
+    val url=if(allowed)conn.accountAvatars.url(window.nick,conn.avatarCaseMapping)?.takeIf { automaticAvatarAllowed(it,host) } else null
+    val scope=conn.accountAvatars.scope(window.network,window.nick,conn.avatarCaseMapping)
+    var expanded by remember(window.id,url,scope) { mutableStateOf(false) }
+    Box(Modifier.padding(end=8.dp).size(44.dp).testTag("whois-avatar"),contentAlignment=Alignment.Center) {
+        if(url!=null) AvatarThumbnail(url,window.nick,Modifier.fillMaxSize(),scope=scope,configuredHost=host,
+            wifiOnly=state.settings.avatarWifiOnly) { expanded=true }
+        else Icon(Icons.Default.Person,contentDescription="Sin foto",modifier=Modifier.fillMaxSize())
+    }
+    if(expanded && url!=null) AvatarViewer(url,window.nick,{expanded=false},scope=scope)
 }

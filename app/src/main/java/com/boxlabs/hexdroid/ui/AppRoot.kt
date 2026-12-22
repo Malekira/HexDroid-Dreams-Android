@@ -52,6 +52,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
+import com.boxlabs.hexdroid.HistoryProfile
+import com.boxlabs.hexdroid.isChatZonaHost
 import com.boxlabs.hexdroid.R
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
@@ -84,6 +86,10 @@ fun AppRoot(
 ) {
     val mainActivity = LocalContext.current as? com.boxlabs.hexdroid.MainActivity
     val state by vm.state.collectAsStateWithLifecycle()
+    var settingsPrivacyRequested by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(state.whoisWindows.map { window -> Triple(window.id,window.network,window.nick to state.connections[window.network]?.let { it.accountAvatars.account(window.nick,it.avatarCaseMapping) }) },state.settings.chatZonaAvatarsEnabled) {
+        if(state.settings.chatZonaAvatarsEnabled) state.whoisWindows.forEach { vm.requestAvatarMetadata(it.network,it.nick) }
+    }
     state.connections.entries.firstOrNull { it.value.certificateApproval!=null }?.let { (netId,conn) ->
         conn.certificateApproval?.let { request -> CertificateApprovalDialog(request,
             onAccept={ vm.approveCertificate(netId,request.id) },onReject={ vm.rejectCertificate(netId,request.id) }) }
@@ -190,12 +196,12 @@ fun AppRoot(
                 (state.screen != AppScreen.NETWORKS || state.buffers.containsKey(state.selectedBuffer))) {
                 when (state.screen) {
                     AppScreen.NETWORK_EDIT -> vm.cancelEditNetwork()
+                    AppScreen.SETTINGS -> { settingsPrivacyRequested=false;vm.backToChat() }
                     AppScreen.LIST,
-                    AppScreen.SETTINGS,
                     AppScreen.SCRIPTS,
                     AppScreen.ABOUT -> vm.backToChat()
                     AppScreen.PRIVATE_SCRIPT_SETTINGS -> vm.goTo(AppScreen.SCRIPTS)
-                    AppScreen.IGNORE -> vm.goTo(AppScreen.SETTINGS)
+                    AppScreen.IGNORE -> { settingsPrivacyRequested=true;vm.goTo(AppScreen.SETTINGS) }
 
                     AppScreen.NETWORKS -> vm.backToChat()
                     else -> vm.backToChat()
@@ -236,6 +242,7 @@ fun AppRoot(
                     onOpenSettings = { vm.goTo(AppScreen.SETTINGS) },
                     onOpenScripts = { vm.goTo(AppScreen.SCRIPTS) },
                     onOpenLogViewer = { vm.goTo(AppScreen.PERSONAL_HISTORY) },
+                    onOpenIgnored = vm::openIgnoreList,
                     scriptLaunchers = scriptLaunchers.map { it.label to it.command },
                     onRunLauncher = vm::runScriptLauncher,
                     onOpenNetworks = { vm.goTo(AppScreen.NETWORKS) },
@@ -316,16 +323,23 @@ fun AppRoot(
                     onOpenSettings = { vm.goTo(AppScreen.SETTINGS) },
                 )
 
-                AppScreen.PERSONAL_HISTORY -> PersonalHistoryScreen(vm.historyArchive, vm::backToChat, state.networks.associate { vm.personalLogNetwork(it.id) to it.name })
+                AppScreen.PERSONAL_HISTORY -> PersonalHistoryScreen(vm.historyArchive,vm::backToChat,
+                    profiles=state.networks.map { profile ->
+                        HistoryProfile(vm.personalLogNetwork(profile.id),
+                            state.connections[profile.id]?.serverNetworkName?.takeIf { it.isNotBlank() }
+                                ?: if(isChatZonaHost(profile.host)) "ChatZona" else profile.name,
+                            "${profile.host}:${profile.port}",profile.name,vm.logs.networkDirName(profile.name))
+                    })
                 AppScreen.PRIVATE_REQUESTS -> PrivateRequestsScreen(state, vm::backToChat, vm::resolvePrivateRequest, vm::callerIdAction)
                 AppScreen.PRIVATE_SCRIPT_SETTINGS -> PrivateRequestScriptSettingsScreen(state, { vm.goTo(AppScreen.SCRIPTS) },
                     vm::updateSettings, { vm.goTo(AppScreen.PRIVATE_REQUESTS) }, vm::revokePrivateAuthorizations)
                 AppScreen.SETTINGS -> SettingsScreen(
+                    initialCategory=if(settingsPrivacyRequested) SettingsCategory.PRIVACY else null,
                     onNativePrivateMode = vm::setNativePrivateMode,
                     onProfileAvatar = { network, url -> vm.setOwnMetadata(network, "avatar", url) },
                     onOpenPersonalHistory = { vm.goTo(AppScreen.PERSONAL_HISTORY) },
                     state = state,
-                    onBack = vm::backToChat,
+                    onBack = { settingsPrivacyRequested=false;vm.backToChat() },
                     onUpdate = vm::updateSettings,
                     onRunTour = {},
                     onOpenNetworks = { vm.goTo(AppScreen.NETWORKS) },
@@ -386,7 +400,7 @@ fun AppRoot(
 
                 AppScreen.IGNORE -> IgnoreListScreen(
                     state = state,
-                    onBack = { vm.goTo(AppScreen.SETTINGS) },
+                    onBack = { settingsPrivacyRequested=true;vm.goTo(AppScreen.SETTINGS) },
                     onIgnoreNick = vm::ignoreNick,
                     onUnignoreNick = vm::unignoreNick,
                     onSetIgnoreTypes = vm::setIgnoreTypes,
@@ -399,7 +413,7 @@ fun AppRoot(
 
     if (state.screen == AppScreen.CHAT) {
         WhoisOverlay(state.whoisWindows, state.networks.associate { it.id to it.name },
-            onMinimize = vm::minimizeWhois, onClose = vm::closeWhois, onMove = vm::moveWhois)
+            onMinimize = vm::minimizeWhois, onClose = vm::closeWhois, onMove = vm::moveWhois, avatarState=state)
         val notifyAlert = state.notifyAlerts.firstOrNull()
         NotifyContactOverlay(notifyAlert,state.networks.firstOrNull { it.id == notifyAlert?.network }?.name.orEmpty(),
             vm::dismissNotifyContact, { notifyAlert?.let { vm.openBuffer(it.network + "::" + com.boxlabs.hexdroid.NOTIFY_BUFFER) } })

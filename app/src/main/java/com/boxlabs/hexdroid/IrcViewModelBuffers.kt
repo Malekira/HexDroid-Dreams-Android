@@ -1414,6 +1414,11 @@ internal fun IrcViewModel.writeLogLine(
                 logs.releaseBuffer(netName, bufferName)
                 historyArchive.migrateLegacy(logs.logFileInternal(netName, bufferName), path)
             }
+            st.networks.firstOrNull { it.id==netId }?.let { profile ->
+                val network=st.connections[netId]?.serverNetworkName?.takeIf { it.isNotBlank() }
+                    ?: if(isChatZonaHost(profile.host)) "ChatZona" else profile.name
+                runCatching { historyArchive.registerSource(HistorySource(personalLogNetwork(netId),network,"${profile.host}:${profile.port}",profile.name)) }
+            }
             val accepted = historyArchive.append(path, logLine, msgId, replay)
             if (accepted && (st.settings.logFolderUri != null || st.settings.logDailyFiles || st.settings.logCombineConversations)) {
                 val destination = organizedHistoryTarget(netId, netName, casefoldText(netId, bufferName), ts,

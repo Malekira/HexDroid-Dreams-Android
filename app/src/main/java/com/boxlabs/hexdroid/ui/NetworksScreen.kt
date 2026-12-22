@@ -43,6 +43,9 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.ui.platform.testTag
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -206,146 +209,71 @@ private fun MetaTag(text: String) {
     }
 }
 
+internal fun networkConnectionLabel(connected: Boolean,connecting: Boolean,status: String): String = when {
+    connected -> "Conectado"
+    connecting -> if(status.contains("reconnect",true) || status.contains("reconect",true)) "Reconectando" else "Conectando"
+    status.contains("reconnect",true) || status.contains("reconect",true) -> "Reconectando"
+    else -> "Desconectado"
+}
 @Composable
 private fun NetworkRow(
-    profile: NetworkProfile,
-    connected: Boolean,
-    connecting: Boolean,
-    status: String,
-    isSelected: Boolean,
-    iconUrl: String?,
-    onClick: () -> Unit,
-    onConnect: () -> Unit,
-    onDisconnect: () -> Unit,
-    onSetAutoConnect: (Boolean) -> Unit,
-    onSetShowInSidebar: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    connectModifier: Modifier = Modifier,
-    showControls: Boolean = true,
-    dragHandle: (@Composable () -> Unit)? = null,
+    profile: NetworkProfile,connected: Boolean,connecting: Boolean,status: String,isSelected: Boolean,iconUrl: String?,
+    onClick: ()->Unit,onConnect: ()->Unit,onDisconnect: ()->Unit,
+    onSetAutoConnect: (Boolean)->Unit,onSetShowInSidebar: (Boolean)->Unit,
+    onEdit: ()->Unit,onDuplicate: ()->Unit,onDelete: ()->Unit,onToggleFavourite: ()->Unit,
+    onMoveUp: ()->Unit,onMoveDown: ()->Unit,canMoveUp: Boolean,canMoveDown: Boolean,
+    modifier: Modifier=Modifier,connectModifier: Modifier=Modifier,showControls: Boolean=true,
+    dragHandle: (@Composable ()->Unit)?=null,
 ) {
-    val shape = RoundedCornerShape(12.dp)
-    val bg = if (isSelected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface
-    val fg = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-
-    Surface(color = bg, contentColor = fg, shape = shape, modifier = modifier.fillMaxWidth()) {
-        Column(Modifier.fillMaxWidth().padding(bottom = if (showControls) 8.dp else 0.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(shape)
-                        .focusHighlight(shape)
-                        .clickable(onClick = onClick)
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    StatusDot(connected = connected, connecting = connecting)
-
-                    // ICON / draft/ICON ISUPPORT token: server-advertised icon (ICON=<url>,
-                    // optional literal {size} template). Gated on the global image-previews
-                    // opt-in, https only, and never fetched for proxied profiles - the fetch
-                    // would bypass the SOCKS proxy and leak the user's IP, same fail-closed
-                    // rule as filehost uploads.
-                    if (iconUrl != null) {
-                        var iconBmp by remember(iconUrl) { mutableStateOf(RemoteImage.cached(iconUrl)) }
-                        LaunchedEffect(iconUrl) {
-                            if (iconBmp == null) iconBmp = RemoteImage.fetch(iconUrl)
-                        }
-                        iconBmp?.let { bmp ->
-                            Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(20.dp))
-                        }
-                    }
-
-                    Column(Modifier.weight(1f)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            if (profile.isFavourite) {
-                                Icon(
-                                    Icons.Filled.Star,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                            }
-                            Text(
-                                profile.name,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f, fill = false),
-                            )
-                        }
-                        Text(
-                            "${profile.host}:${profile.port}  •  $status",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        if (!profile.useTls) {
-                            Spacer(Modifier.height(4.dp))
-                            MetaTag(stringResource(R.string.networks_tag_no_tls))
-                        }
-                    }
-                    // Nothing else on the row hints that the name opens anything, and
-                    // edit, delete and reorder all live behind it.
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = stringResource(R.string.networks_open_details),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-                if (dragHandle != null) dragHandle()
+    var menu by remember(profile.id) { mutableStateOf(false) }
+    var deleting by remember(profile.id) { mutableStateOf(false) }
+    val shape=RoundedCornerShape(12.dp)
+    Surface(shape=shape,color=if(isSelected)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        modifier=modifier.fillMaxWidth().testTag("network-card-${profile.id}")) {
+        Column(Modifier.padding(12.dp),verticalArrangement=Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().clickable(onClick=onClick),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                StatusDot(connected,connecting)
+                if(profile.isFavourite) Icon(Icons.Default.Star,null,tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(16.dp))
+                Text(profile.name,fontWeight=FontWeight.Bold,maxLines=1,overflow=TextOverflow.Ellipsis,modifier=Modifier.weight(1f))
             }
-
-            if (showControls) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (connected || connecting) {
-                        FilledTonalButton(
-                            onClick = onDisconnect,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = connectModifier.focusHighlight(RoundedCornerShape(50)),
-                        ) { Text(stringResource(R.string.networks_disconnect), maxLines = 1) }
-                    } else {
-                        Button(
-                            onClick = onConnect,
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            modifier = connectModifier.focusHighlight(RoundedCornerShape(50)),
-                        ) { Text(stringResource(R.string.networks_connect), maxLines = 1) }
-                    }
-
-                    Column(Modifier.weight(1f)) {
-                        CompactSwitch(
-                            label = stringResource(R.string.networks_auto_connect),
-                            checked = profile.autoConnect,
-                            onCheckedChange = onSetAutoConnect,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        CompactSwitch(
-                            label = stringResource(R.string.network_show_in_switcher_label),
-                            checked = profile.showInSidebar,
-                            onCheckedChange = onSetShowInSidebar,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+            Text("${profile.host}:${profile.port} · "+if(profile.useTls)"TLS" else "Sin TLS",
+                style=MaterialTheme.typography.bodySmall,maxLines=1,overflow=TextOverflow.Ellipsis)
+            Text(networkConnectionLabel(connected,connecting,status),style=MaterialTheme.typography.bodySmall,
+                color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.testTag("network-status-${profile.id}"))
+            if(showControls) Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,
+                horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+                if(connected || connecting) FilledTonalButton(onClick=onDisconnect,modifier=connectModifier,
+                    contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) { Text(stringResource(R.string.networks_disconnect)) }
+                else Button(onClick=onConnect,modifier=connectModifier,contentPadding=PaddingValues(horizontal=12.dp,vertical=6.dp)) {
+                    Text(stringResource(R.string.networks_connect))
+                }
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick=onEdit,modifier=Modifier.testTag("network-settings-${profile.id}")) { Text("Ajustes") }
+                Box {
+                    IconButton(onClick={menu=true},modifier=Modifier.testTag("network-menu-${profile.id}")) { Text("⋮") }
+                    PersonalDropdownMenu(menu,{menu=false}) {
+                        DropdownMenuItem(text={Text("Auto-conectar")},leadingIcon={Checkbox(profile.autoConnect,null)},
+                            onClick={menu=false;onSetAutoConnect(!profile.autoConnect)})
+                        DropdownMenuItem(text={Text("Mostrar en el selector")},leadingIcon={Checkbox(profile.showInSidebar,null)},
+                            onClick={menu=false;onSetShowInSidebar(!profile.showInSidebar)})
+                        DropdownMenuItem(text={Text("Favorito")},leadingIcon={Checkbox(profile.isFavourite,null)},
+                            onClick={menu=false;onToggleFavourite()})
+                        HorizontalDivider()
+                        DropdownMenuItem(text={Text("Duplicar")},onClick={menu=false;onDuplicate()})
+                        DropdownMenuItem(text={Text("Mover arriba")},enabled=canMoveUp,onClick={menu=false;onMoveUp()})
+                        DropdownMenuItem(text={Text("Mover abajo")},enabled=canMoveDown,onClick={menu=false;onMoveDown()})
+                        HorizontalDivider()
+                        DropdownMenuItem(text={Text("Eliminar",color=MaterialTheme.colorScheme.error)},onClick={menu=false;deleting=true})
                     }
                 }
             }
         }
     }
+    if(deleting) AlertDialog(onDismissRequest={deleting=false},title={Text("¿Eliminar ${profile.name}?")},
+        text={Text("Se eliminará la conexión guardada. El historial se conserva.")},
+        confirmButton={TextButton(onClick={deleting=false;onDelete()}) {Text("Eliminar")}},
+        dismissButton={TextButton(onClick={deleting=false}) {Text("Cancelar")}})
 }
 
 /**
@@ -376,7 +304,7 @@ private fun NetworkDetailPane(
     val conn = state.connections[profile.id]
     val isConn = conn?.connected == true
     val isConnecting = conn?.connecting == true
-    val status = conn?.status ?: stringResource(R.string.networks_disconnect)
+    val status = networkConnectionLabel(conn?.connected==true,conn?.connecting==true,conn?.status.orEmpty())
     val index = orderedIds.indexOf(profile.id)
 
     // Bouncer discovery only applies to a live root bouncer profile: an imported
@@ -756,6 +684,14 @@ fun NetworksScreen(
                                 },
                                 onConnect = { onSelect(n.id); onConnect(n.id) },
                                 onDisconnect = { onSelect(n.id); onDisconnect(n.id) },
+                                onEdit={onEdit(n.id)},
+                                onDuplicate={onDuplicate(n.id)},
+                                onDelete={onDelete(n.id)},
+                                onToggleFavourite={onToggleFavourite(n.id)},
+                                onMoveUp={onReorder(idx,idx-1)},
+                                onMoveDown={onReorder(idx,idx+1)},
+                                canMoveUp=idx>0 && sortedNetworks[idx-1].isFavourite==n.isFavourite,
+                                canMoveDown=idx<sortedNetworks.lastIndex && sortedNetworks[idx+1].isFavourite==n.isFavourite,
                                 onSetAutoConnect = { onSetAutoConnect(n.id, it) },
                                 onSetShowInSidebar = { onSetShowInSidebar(n.id, it) },
                                 showControls = !railLayout,
