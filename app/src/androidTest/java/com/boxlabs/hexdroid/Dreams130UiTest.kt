@@ -80,6 +80,9 @@ class Dreams130UiTest {
             assertEquals(2,actions.count { it=="edit:a" })
             assertFalse("app-settings" in actions)
         }
+        compose.onNodeWithTag("network-app-menu").performClick()
+        compose.onNodeWithText("Preferencias de la aplicación").performClick()
+        compose.runOnIdle { assertEquals(1,actions.count { it=="app-settings" }) }
         compose.onNodeWithTag("network-menu-a").performClick()
         compose.onNodeWithText("Auto-conectar").performClick()
         compose.runOnIdle { assertTrue("auto:a:true" in actions) }

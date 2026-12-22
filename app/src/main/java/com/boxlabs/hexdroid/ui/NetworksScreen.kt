@@ -467,6 +467,7 @@ fun NetworksScreen(
     tourTarget: TourTarget? = null,
 ) {
     val active = state.activeNetworkId
+    var appMenuExpanded by remember { mutableStateOf(false) }
 
     val listState = rememberLazyListState()
     // Rows are keyed by network id, so the key is the entry id the drag engine needs.
@@ -553,6 +554,14 @@ fun NetworksScreen(
                             .semantics { contentDescription = "Configuración de la red " + (detailProfile?.name ?: "") }
                             .tourTarget(TourTarget.NETWORKS_SETTINGS).focusHighlight()
                     ) { Text("⚙") }
+                    Box {
+                        IconButton(onClick={appMenuExpanded=true},modifier=Modifier.testTag("network-app-menu")) { Text("⋮") }
+                        PersonalDropdownMenu(appMenuExpanded,{appMenuExpanded=false}) {
+                            DropdownMenuItem(text={Text("Preferencias de la aplicación")},
+                                onClick={appMenuExpanded=false;onOpenSettings()})
+                        }
+                    }
+
                 }
             )
         },

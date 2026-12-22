@@ -45,7 +45,7 @@ rechaza actualizar la instalación anterior por su firma distinta, hace falta un
 
 **No desinstales antes de tener la nueva APK y tus copias verificadas.**
 
-1. Exportá la configuración y el historial desde la app. Conservá también tus
+1. Desde Redes → ⋮ → Preferencias de la aplicación → Copia de seguridad y restauración, exportá una copia incluyendo el historial. Conservá también tus
    scripts y los demás archivos que necesites trasladar. Guardá las copias fuera
    del almacenamiento privado de la app y conservá sus contraseñas.
 2. Solo cuando la APK permanente esté disponible, desinstalá la versión temporal
