@@ -31,12 +31,14 @@ internal fun historyKind(path: String): HistoryKind {
     val name=path.substringAfter('/').removeSuffix(".txt")
     return when {
         name.firstOrNull()?.let { it in "#&!+" }==true -> HistoryKind.ROOM
-        name.startsWith("*") || name in setOf("server","raw","notices","whois","comandos","notify","menciones") -> HistoryKind.SYSTEM
+        isSystemConversation(name,emptySet(),"rfc1459") || name in setOf("server","raw","notices","whois","comandos","notify","menciones") -> HistoryKind.SYSTEM
         else -> HistoryKind.PRIVATE
     }
 }
+private val historyDisplayDate=DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm")
+private val historyStoredDates=listOf("yyyy-MM-dd HH:mm:ss","dd/MM/yyyy HH:mm:ss").map(DateTimeFormatter::ofPattern)
 internal fun historyDate(time: Long): String = if(time<=0) "Sin fecha" else
-    java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"))
+    java.time.Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).format(historyDisplayDate)
 internal fun historySize(bytes: Long): String = when {
     bytes>=1_000_000 -> String.format(Locale.getDefault(),"%.1f MB",bytes/1_000_000.0)
     bytes>=1_000 -> String.format(Locale.getDefault(),"%.1f KB",bytes/1_000.0)
@@ -52,8 +54,8 @@ internal fun historyLastTime(file: File): Long = runCatching {
         lines.mapNotNull { line ->
             val stamp=line.substringBefore('\t').removePrefix("[")
             val value=stamp.take(19)
-            listOf("yyyy-MM-dd HH:mm:ss","dd/MM/yyyy HH:mm:ss").firstNotNullOfOrNull { pattern ->
-                runCatching { LocalDateTime.parse(value,DateTimeFormatter.ofPattern(pattern)).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
+            historyStoredDates.firstNotNullOfOrNull { formatter ->
+                runCatching { LocalDateTime.parse(value,formatter).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli() }.getOrNull()
             }
         }.maxOrNull() ?: file.lastModified()
     }

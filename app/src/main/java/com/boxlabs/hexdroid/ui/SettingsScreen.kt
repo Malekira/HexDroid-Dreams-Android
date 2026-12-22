@@ -372,7 +372,6 @@ private fun SettingsNavPanel(
     rail: Boolean,
     onSelect: (SettingsCategory) -> Unit,
     onRunTour: () -> Unit,
-    initialCategory: SettingsCategory? = null,
     modifier: Modifier = Modifier,
 ) {
     SectionRail(
@@ -434,6 +433,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onUpdate: (UiSettings.() -> UiSettings) -> Unit,
     onRunTour: () -> Unit,
+    initialCategory: SettingsCategory? = null,
     onOpenNetworks: () -> Unit,
     onOpenIgnoreList: () -> Unit,
     onOpenScripts: () -> Unit = {},

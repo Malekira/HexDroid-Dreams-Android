@@ -114,6 +114,13 @@ class Dreams130UiTest {
             compose.onNodeWithText("Exportar ZIP").performClick()
             compose.onNodeWithText("El archivo puede contener información privada",substring=true).assertIsDisplayed()
             compose.onNodeWithText("Cancelar").performClick()
+            compose.onNodeWithText("Todas").performClick()
+            compose.onNodeWithTag("history-search-toggle").performClick()
+            compose.onNodeWithTag("history-search").performTextInput("Private body")
+            compose.waitUntil(10000) {
+                compose.onAllNodesWithTag("history-row-$privatePath").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodesWithTag("history-row-$a").fetchSemanticsNodes().isEmpty()
+            }
         } finally { archive.delete(setOf(a,privatePath,b));archive.close() }
     }
     @Test fun ignoredListKeepsEntriesAndActionsInsideTheSelectedNetwork() {

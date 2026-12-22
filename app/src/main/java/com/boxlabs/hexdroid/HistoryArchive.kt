@@ -160,7 +160,8 @@ internal class HistoryArchive(ctx: Context) {
             java.nio.file.Files.move(source.toPath(), destination.toPath())
         }
     }
-    @Synchronized fun list(): List<HistoryConversation> = HistoryFiles.list(root)
+    // Listing reads bounded file tails only; keep it outside the writer/index monitor.
+    fun list(): List<HistoryConversation> = HistoryFiles.list(root)
     @Synchronized fun page(path: String, query: String, offset: Long): HistoryPage = HistoryFiles.page(root, path, query, offset)
     @Synchronized fun export(paths: Set<String>, out: OutputStream) = HistoryFiles.export(root, paths, out)
     @Synchronized fun exportAll(out: OutputStream) = HistoryFiles.export(root, list().map { it.path }.toSet(), out)
