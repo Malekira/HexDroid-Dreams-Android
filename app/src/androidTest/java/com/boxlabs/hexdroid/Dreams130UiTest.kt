@@ -125,6 +125,7 @@ class Dreams130UiTest {
         } finally { archive.delete(setOf(a,privatePath,b));archive.close() }
     }
     @Test fun ignoredListKeepsEntriesAndActionsInsideTheSelectedNetwork() {
+        assertEquals(SettingsCategory.PRIVACY,SETTINGS_SEARCH_INDEX.single { it.titleRes==R.string.setting_ignore_list }.category)
         val state=mutableStateOf(UiState(networks=listOf(profile("Net A").copy(ignoredNicks=listOf("Alice")),profile("Net B")),activeNetworkId="Net A"))
         var added=""
         compose.setContent { HexDroidIRCTheme {
