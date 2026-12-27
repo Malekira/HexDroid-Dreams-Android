@@ -91,7 +91,8 @@ class ServiceAccountAvatarAndroidTest {
                 vm.handleEvent(a.id,hint)
                 assertNull(vm.state.value.connections.getValue(a.id).accountAvatars.url("Different","rfc1459"))
                 vm.runtimes[a.id]=IrcViewModel.NetRuntime(a.id,client())
-                vm._state.update { st -> st.copy(connections=st.connections+(a.id to NetConnState(connected=true,myNick="Visible"))) }
+                vm._state.update { st -> st.copy(connections=st.connections+(a.id to NetConnState(connected=true,myNick="Visible",
+                    accountAvatars=AccountAvatarDirectory(photos=vm.avatarWithdrawals.seed(a.id))))) }
                 vm.handleEvent(a.id,IrcEvent.AccountChanged("Visible","account"))
                 assertNull(vm.state.value.connections.getValue(a.id).accountAvatars.url("Visible","rfc1459"))
                 assertNull(vm.serviceAccountAvatars[a.id])
