@@ -643,6 +643,8 @@ data class Notice(
         val isBot: Boolean = false,
         val realname: String? = null,
         val isOper: Boolean? = null,
+        /** Positive WHO/WHOX registered flag; absent flags do not revoke account evidence. */
+        val isRegistered: Boolean? = null,
     ) : IrcEvent()
 
     /**

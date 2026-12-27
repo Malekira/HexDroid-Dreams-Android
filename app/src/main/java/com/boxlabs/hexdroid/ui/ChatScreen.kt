@@ -889,6 +889,8 @@ fun ChatScreen(
         if (custom != null && base in allMyNicks) return Color(custom)
         // A user's self-chosen colour (via metadata) wins over the hash, but never
         // over your own manual override for your own nick, handled above.
+        if (accountPhotos.isRegistered(baseNick(nick),avatarMapping))
+            return NickColors.registeredColor(bgLum)
         metadataNickColor(base)?.let { return it }
         // Stable hash-based colour for messages — never changes regardless of who
         // else is in the channel. The nicklist panel uses nicklistColorMap

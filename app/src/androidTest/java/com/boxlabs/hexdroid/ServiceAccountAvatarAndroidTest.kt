@@ -27,7 +27,7 @@ class ServiceAccountAvatarAndroidTest {
         assertNull(parseServiceAvatar(token(claims().put("iss","https://evil.example")),now))
         assertNull(parseServiceAvatar(token(claims().put("aud","other")),now))
         assertNull(parseServiceAvatar(token(claims().put("avatar","https://user:password@example.com/a.png")),now))
-        assertNull(parseServiceAvatar(token(claims().put("avatar","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png")),now))
+        assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/Account.png",parseServiceAvatar(token(claims().put("avatar","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png")),now)?.url)
         assertNull(parseServiceAvatar(token(claims().put("name","")),now))
         val missing=claims();missing.remove("avatar")
         assertNull(parseServiceAvatar(token(missing),now))

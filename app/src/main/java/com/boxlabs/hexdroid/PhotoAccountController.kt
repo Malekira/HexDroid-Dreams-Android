@@ -183,7 +183,8 @@ internal class PhotoAccountController(
     }
     private fun verifyProfile(s: PhotoAccountSnapshot,profile: PhotoProfile) {
         verify(s)
-        if (photoAccountName(profile.name)!=s.account)
+        val mapping=vm._state.value.connections[s.network]?.avatarCaseMapping ?: "rfc1459"
+        if (ircCasefold(profile.name,mapping)!=ircCasefold(s.account,mapping))
             throw PhotoAccountError("La cuenta web no coincide con la cuenta autenticada en IRC.")
     }
     private suspend fun publish(s: PhotoAccountSnapshot,profile: PhotoProfile) {

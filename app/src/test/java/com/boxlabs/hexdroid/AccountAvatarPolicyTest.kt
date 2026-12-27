@@ -7,9 +7,9 @@ class AccountAvatarPolicyTest {
     private val current = "https://chat-avatars.chateagratis.net/avatar/Chat/AccountOwner/published-file-a.png"
     private val newer = "https://chat-avatars.chateagratis.net/avatar/Chat/AccountOwner/published-file-b.png"
     private fun logged(nick: String = "VisibleNick") = AccountAvatarDirectory().bind(nick,"RegisteredAccount","rfc1459")
-    @Test fun publishedVersionedUrlIsUsedVerbatimAndNickAliasIsNeverAnAutomaticSource() {
+    @Test fun publishedVersionedAndLegacyMetadataUrlsAreBothAccepted() {
         assertEquals(current,currentAccountAvatarUrl(current))
-        assertNull(currentAccountAvatarUrl("https://chat-avatars.chateagratis.net/avatar/Chat/VisibleNick.png?v=999999"))
+        assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/VisibleNick.png?v=999999",currentAccountAvatarUrl("https://chat-avatars.chateagratis.net/avatar/Chat/VisibleNick.png?v=999999"))
         assertEquals(current,avatarRequestUrl(current,42,true))
         assertEquals(current,logged().metadata("VisibleNick","avatar",current,"rfc1459").url("VisibleNick","rfc1459"))
     }

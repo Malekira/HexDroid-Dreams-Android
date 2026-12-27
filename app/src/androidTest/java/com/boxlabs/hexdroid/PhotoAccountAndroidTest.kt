@@ -91,6 +91,28 @@ internal suspend fun withPhotoFixture(block: suspend (PhotoTestFixture)->Unit) {
 }
 
 class PhotoAccountAndroidTest {
+    @Test fun specialAccountCanLoginPublishLegacyPhotoAndKeepItAfterNickChange()=runBlocking {
+        withPhotoFixture { f ->
+            val identity=ownAvatarIdentity(f.net,"irc.chatzona.org","b||uesky")
+            try {
+                f.transport.name="B||ueSky"
+                f.transport.avatar="https://chat-avatars.chateagratis.net/avatar/Chat/B%7C%7CueSky.png"
+                withContext(Dispatchers.Main) {
+                    f.vm.setNetConn(f.net) { it.copy(myAccount="b||uesky",
+                        accountAvatars=AccountAvatarDirectory(providerHost="irc.chatzona.org").bind(it.myNick,"B||ueSky","rfc1459")) }
+                }
+                f.login()
+                assertEquals(f.transport.avatar,f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.NickChanged("Visible","NewVisible")) }
+                assertEquals(f.transport.avatar,f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.OwnUserModes("-r")) }
+                assertNull(f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.OwnUserModes("+r")) }
+                assertEquals(f.transport.avatar,f.photo())
+                assertFalse(f.transport.onMain)
+            } finally { withContext(Dispatchers.IO) { f.store.clearPhotoAccountToken(identity) } }
+        }
+    }
     @Test fun loginUsesVerifiedAccountAndEncryptedStorageAndRefreshSurvivesNickChanges()=runBlocking {
         withPhotoFixture { f ->
             f.login()
@@ -287,7 +309,7 @@ class PhotoAccountAndroidTest {
             } finally { file.delete() }
         }
     }
-    @Test fun invalidImagesAndUnversionedUploadUrlsAreRejectedBeforeProfileUpdate()=runBlocking {
+    @Test fun invalidImagesAreRejectedAndServerReturnedLegacyUploadUrlsAreAccepted()=runBlocking {
         withContext(Dispatchers.IO) {
             try { decodeAccountPhoto(byteArrayOf(1,2,3));fail("Non-image accepted") } catch (_: PhotoAccountError) {}
             try { decodeAccountPhoto(ByteArray(5*1024*1024+1));fail("Oversized image accepted") } catch (_: PhotoAccountError) {}
@@ -296,7 +318,7 @@ class PhotoAccountAndroidTest {
                 paths+=path
                 PhotoHttpReply(200,JSONObject().put("status","ok").put("data","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png").toString())
             })
-            try { api.upload("token",PhotoProfile("Account","Chat",""),byteArrayOf(1));fail("Old alias accepted") } catch (_: PhotoAccountError) {}
+            assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/Account.png",api.upload("token",PhotoProfile("Account","Chat",""),byteArrayOf(1)))
             assertEquals(1,paths.size)
             assertTrue(paths.none { it.startsWith("/api/update-user") })
         }

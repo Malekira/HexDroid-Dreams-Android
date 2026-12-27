@@ -26,6 +26,10 @@ import androidx.compose.ui.graphics.Color
  * palette skips the hard-to-read yellow-green and cyan bands.
  */
 object NickColors {
+    /** Lavender on dark themes, a readable muted lavender on light backgrounds. */
+    fun registeredColor(backgroundLuminance: Float): Color =
+        if (backgroundLuminance < 0.35f) Color(0xFFD8C9F0) else Color(0xFF78658F)
+
 
     /**
      * 45 hue slots about 6 degrees apart across three arcs (reds to ambers, greens to teals, blues
