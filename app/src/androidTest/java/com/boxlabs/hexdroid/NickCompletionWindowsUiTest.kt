@@ -244,4 +244,23 @@ class NickCompletionWindowsUiTest {
         compose.runOnIdle { state = state.copy(settings = state.settings.copy(colorizeNicks = false)) }
         assertEquals(Color.Unspecified, nickColor())
     }
+    @Test fun commandBodiesHideNickChoicesAndTabSendsLiteralNicks() {
+        fixture(tabs=false)
+        state=state.copy(showBufferList=false,nicklists=mapOf("$first::#demo" to listOf("@Alice")),
+            settings=state.settings.copy(nickCompletion=NickCompletionStyle(startTemplate="«{nick}»: ",middleTemplate="[{nick}] 💜 ",colors="4,9",bold=true)))
+        compose.setContent { Chat(phone=true) }
+        val input=compose.onNodeWithTag("chat-input")
+        for (draft in listOf("/notice Bob Ali","/msg Bob Ali","/me Ali")) {
+            input.performTextReplacement(draft)
+            compose.onNodeWithTag("nick-choices").assertDoesNotExist()
+            compose.onNodeWithTag("nick-tab-button").performClick()
+            input.assertTextEquals(draft.dropLast(3)+"Alice ")
+            compose.onNodeWithTag("nick-choices").assertDoesNotExist()
+            compose.onNodeWithContentDescription(context.getString(R.string.chat_send_message)).performClick()
+        }
+        compose.runOnIdle { assertEquals(listOf("/notice Bob Alice","/msg Bob Alice","/me Alice"),commands) }
+        input.performTextReplacement("Ali")
+        compose.onNodeWithTag("nick-choices").assertExists()
+    }
+
 }

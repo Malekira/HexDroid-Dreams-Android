@@ -52,26 +52,26 @@ object RemoteBitmaps {
         synchronized(lock) { failures[key(scoped(url,scope), fullSize)] }
 
     fun invalidate(url: String, scope: String? = null) = synchronized(lock) {
-        val ids=versions.keys.filter { it.substringAfter('\u0000')==url && (scope==null || it.startsWith(scope+"\u0000")) }.toList()
+        val ids=versions.keys.filter { it.substringAfterLast('\u0000')==url && (scope==null || it.startsWith(scope+"\u0000")) }.toList()
         if (ids.isEmpty()) invalidateKey(scoped(url,scope ?: "")) else ids.forEach(::invalidateKey)
     }
 
     fun cached(url: String, fullSize: Boolean = false, scope: String = ""): Bitmap? =
         synchronized(lock) {
             val id=scoped(url,scope)
-            if(!fullSize && downloadedAt[key(id,false)]?.let { System.currentTimeMillis()-it>=60_000L }==true) null
+            if(downloadedAt[key(id,fullSize)]?.let { System.currentTimeMillis()-it>=60_000L }==true) null
             else (if(fullSize) largeCache else cache)[id]
         }
 
-    suspend fun fetchFresh(url: String, maxAgeMs: Long, scope: String = "", configuredHost: String? = null): Bitmap? {
+    suspend fun fetchFresh(url: String, maxAgeMs: Long, scope: String = "", configuredHost: String? = null, fullSize: Boolean = false): Bitmap? {
         val stale = synchronized(lock) {
             val id=scoped(url,scope)
-            val at = downloadedAt[key(id, false)]
+            val at = downloadedAt[key(id, fullSize)]
             val expired = at != null && System.currentTimeMillis() - at >= maxAgeMs
             if (expired) invalidateKey(id)
             expired
         }
-        return fetchImage(url, false, stale, scope, configuredHost)
+        return fetchImage(url, fullSize, stale, scope, configuredHost)
     }
 
     suspend fun fetch(url: String, fullSize: Boolean = false, retry: Boolean = false, scope: String = "", configuredHost: String? = null): Bitmap? {
@@ -83,7 +83,7 @@ object RemoteBitmaps {
         if (url.isBlank() || !validAvatarUrl(url) || (!full && !automaticAvatarAllowed(url, configuredHost))) return null
         val cacheId=scoped(url,scope)
         val request = synchronized(lock) {
-            if(!full && downloadedAt[key(cacheId,false)]?.let { System.currentTimeMillis()-it>=60_000L }==true) invalidateKey(cacheId)
+            if(downloadedAt[key(cacheId,full)]?.let { System.currentTimeMillis()-it>=60_000L }==true) invalidateKey(cacheId)
             (if (full) largeCache else cache)[cacheId]?.let { return it }
             val k = key(cacheId, full)
             if (failedAt[k]?.let { System.currentTimeMillis() - it < RETRY_AFTER_MS } == true) return null

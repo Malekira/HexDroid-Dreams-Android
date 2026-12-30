@@ -211,15 +211,7 @@ internal fun IrcViewModel.sendInputInternal(raw: String, aliasDepth: Int, target
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return@launch
 
-        // Strip IRC formatting codes (bold, colour, italic, etc.) from the front of the
-        // input before checking for a leading '/'. If the user has bold or colour active
-        // in the input field, the raw string starts with formatting bytes, not '/'.
-        val strippedForCommandCheck = trimmed.trimStart(
-            '\u0002', '\u0003', '\u000f', '\u0016', '\u001d', '\u001e', '\u001f'
-        ).let {
-            // \u0003 may be followed by colour digits - skip them too
-            it.replace(Regex("^\u0003\\d{0,2}(?:,\\d{0,2})?"), "")
-        }
+        val strippedForCommandCheck = slashCommandText(trimmed) ?: trimmed
 
         // Check if this is a command (starts with /)
         // Use the formatting-stripped version for detection, but keep `trimmed` for

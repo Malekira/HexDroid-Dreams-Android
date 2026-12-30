@@ -109,4 +109,58 @@ class AccountAvatarAndroidTest {
         assertFalse(restored.getValue("network-b::#room").serviceModeration)
         assertTrue(restored.getValue("network-b::#room").muted)
     }
+    @Test fun urlInvalidationFindsNestedAccountScopesAndKeepsOtherNetworks()=runBlocking {
+        val original=RemoteBitmaps.connectionFactory
+        val network="nested-avatar-"+System.nanoTime();val other=network+"-other"
+        val a=network+"\u0000account\u00001";val b=other+"\u0000account\u00001"
+        val bytes=png(160,80,Color.BLUE)
+        RemoteBitmaps.connectionFactory={ target -> Connection(target,bytes) }
+        try {
+            assertNotNull(RemoteBitmaps.fetch(current,fullSize=true,scope=a))
+            assertNotNull(RemoteBitmaps.fetch(current,fullSize=true,scope=b))
+            RemoteBitmaps.invalidate(current,network)
+            assertNull(RemoteBitmaps.cached(current,scope=a))
+            assertNull(RemoteBitmaps.cached(current,fullSize=true,scope=a))
+            assertNotNull(RemoteBitmaps.cached(current,scope=b))
+            assertNotNull(RemoteBitmaps.cached(current,fullSize=true,scope=b))
+            RemoteBitmaps.invalidate(current)
+            assertNull(RemoteBitmaps.cached(current,scope=b))
+            assertNull(RemoteBitmaps.cached(current,fullSize=true,scope=b))
+        } finally { RemoteBitmaps.connectionFactory=original;RemoteBitmaps.invalidateScope(network);RemoteBitmaps.invalidateScope(other) }
+    }
+    @Test fun urlInvalidationRejectsLateDownloadInsideNestedAccountScope()=runBlocking {
+        val original=RemoteBitmaps.connectionFactory
+        val release=CountDownLatch(1);val entered=CountDownLatch(1)
+        val network="nested-late-"+System.nanoTime();val scope=network+"\u0000account\u00001"
+        RemoteBitmaps.connectionFactory={ target -> entered.countDown();Connection(target,png(8,8,Color.RED),release) }
+        try {
+            val old=async(Dispatchers.IO) { RemoteBitmaps.fetch(current,scope=scope) }
+            assertTrue(withContext(Dispatchers.IO) { entered.await(5,TimeUnit.SECONDS) })
+            RemoteBitmaps.invalidate(current,network)
+            release.countDown()
+            assertNull(old.await())
+            assertNull(RemoteBitmaps.cached(current,scope=scope))
+        } finally { release.countDown();RemoteBitmaps.connectionFactory=original;RemoteBitmaps.invalidateScope(network) }
+    }
+    @Test fun fullSizeFreshnessRevalidatesSameUrlWithoutLosingQualityOrThumbnail()=runBlocking {
+        val original=RemoteBitmaps.connectionFactory
+        val scope="large-fresh-"+System.nanoTime()
+        var requests=0
+        RemoteBitmaps.connectionFactory={ target -> requests++;Connection(target,png(160,80,if(requests==1) Color.RED else Color.BLUE)) }
+        try {
+            val first=RemoteBitmaps.fetchFresh(current,60_000L,scope,fullSize=true)!!
+            assertEquals(160,first.width);assertEquals(80,first.height)
+            assertEquals(Color.RED,first.getPixel(0,0));assertEquals(1,requests)
+            assertSame(first,RemoteBitmaps.fetchFresh(current,60_000L,scope,fullSize=true))
+            assertEquals(1,requests)
+            val next=RemoteBitmaps.fetchFresh(current,0L,scope,fullSize=true)!!
+            assertEquals(2,requests)
+            assertEquals(160,next.width);assertEquals(80,next.height)
+            assertEquals(Color.BLUE,next.getPixel(0,0))
+            val thumbnail=RemoteBitmaps.cached(current,scope=scope)!!
+            assertEquals(96,thumbnail.width);assertEquals(48,thumbnail.height)
+            assertEquals(Color.BLUE,thumbnail.getPixel(0,0))
+        } finally { RemoteBitmaps.connectionFactory=original;RemoteBitmaps.invalidateScope(scope) }
+    }
+
 }

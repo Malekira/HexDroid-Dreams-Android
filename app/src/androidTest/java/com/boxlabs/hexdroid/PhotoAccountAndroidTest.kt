@@ -323,4 +323,38 @@ class PhotoAccountAndroidTest {
             assertTrue(paths.none { it.startsWith("/api/update-user") })
         }
     }
+    @Test fun savedWebSessionRefreshesWithoutAnotherLoginAndIsThrottled()=runBlocking {
+        withPhotoFixture { f ->
+            f.login()
+            f.transport.avatar=f.transport.avatar.replace("current","changed-elsewhere")
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true)) }
+                f.controller.refreshLinkedIfDue(f.net,force=true)
+            }
+            f.until { f.photo()==f.transport.avatar && f.controller.state.value[f.net]?.busy==false }
+            val requests=f.transport.requests.size
+            withContext(Dispatchers.Main) { repeat(3) { f.controller.refreshLinkedIfDue(f.net) } }
+            delay(150)
+            assertEquals(requests,f.transport.requests.size)
+            assertFalse(f.transport.onMain)
+        }
+    }
+    @Test fun publicIrcPhotoDoesNotRequireOrOpenAWebSession()=runBlocking {
+        withPhotoFixture { f ->
+            val current=f.transport.avatar
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true,askAvatarWebLogin=false)) }
+                f.vm.handleEvent(f.net,IrcEvent.MetadataChanged("Visible","avatar","*",current))
+                f.controller.refreshLinkedIfDue(f.net)
+            }
+            delay(150)
+            assertEquals(current,f.photo())
+            assertTrue(f.transport.requests.isEmpty())
+            assertTrue(f.controller.invitations.value.isEmpty())
+            val newer=current.replace("current","new-publication")
+            withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.MetadataChanged("Visible","avatar","*",newer)) }
+            assertEquals(newer,f.photo())
+        }
+    }
+
 }

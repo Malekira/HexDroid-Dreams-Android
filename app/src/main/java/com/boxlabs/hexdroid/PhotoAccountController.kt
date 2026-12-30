@@ -61,6 +61,7 @@ internal class PhotoAccountController(
     val state: StateFlow<Map<String,PhotoAccountUi>> = mutable
     private val jobs=mutableMapOf<String,Job>()
     private val synced=mutableMapOf<String,Pair<IrcClient,String>>()
+    private val lastLinkedRefresh=mutableMapOf<String,Pair<PhotoAccountSnapshot,Long>>()
     private data class Challenge(val state: String,val snapshot: PhotoAccountSnapshot)
     private var challenge: Challenge?=null
     private var challengeTimeout: Job?=null
@@ -201,6 +202,7 @@ internal class PhotoAccountController(
                 accountAvatars=directory.copy(photos=directory.photos+(s.account to photo.copy(revision=photo.revision+1))),
                 avatarRevision=current.avatarRevision+1)
         }
+        lastLinkedRefresh[s.network]=s to System.currentTimeMillis()
         RemoteBitmaps.invalidateScope(s.network+"\u0000"+s.account)
         if (vm.serverSupportsMetadata(s.network))
             s.client.setOwnMetadata("avatar",url.ifEmpty { null })
@@ -234,6 +236,23 @@ internal class PhotoAccountController(
         }
         return true
     }
+    /** Reuse a saved session silently. Never launch login or query an anonymous profile. */
+    fun refreshLinkedIfDue(net: String, force: Boolean = false) {
+        if (jobs[net]?.isActive==true || challenge?.snapshot?.network==net) return
+        val s=runCatching { snapshot(net) }.getOrNull() ?: return
+        val settings=vm._state.value.settings
+        if (!settings.chatZonaAvatarsEnabled || (settings.avatarWifiOnly && !photoAccountWifi(vm.appContext))) return
+        val now=System.currentTimeMillis()
+        val previous=lastLinkedRefresh[net]
+        if (!force && previous!=null && previous.first.identity==s.identity && previous.first.client===s.client &&
+            now-previous.second < 60_000L) return
+        lastLinkedRefresh[net]=s to now
+        vm.viewModelScope.launch {
+            val token=withContext(Dispatchers.IO) { runCatching { tokens.read(s.identity) }.getOrNull() }
+            if (token!=null && runCatching { verify(s) }.isSuccess &&
+                jobs[net]?.isActive!=true && challenge?.snapshot?.network!=net) refresh(net)
+        }
+    }
     fun onAccountConfirmed(net: String) {
         val s=runCatching { snapshot(net) }.getOrNull() ?: return
         val settings=vm._state.value.settings
@@ -249,6 +268,7 @@ internal class PhotoAccountController(
         }
     }
     fun onDisconnected(net: String) {
+        lastLinkedRefresh.remove(net)
         synced.remove(net);jobs.remove(net)?.cancel()
         invited.remove(net)
         invitationState.update { list -> list.filterNot { it.snapshot.network==net } }
@@ -257,7 +277,7 @@ internal class PhotoAccountController(
     }
 }
 
-private fun photoAccountWifi(context: android.content.Context): Boolean = runCatching {
+internal fun photoAccountWifi(context: android.content.Context): Boolean = runCatching {
     val manager=context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
     manager.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)==true
 }.getOrDefault(false)

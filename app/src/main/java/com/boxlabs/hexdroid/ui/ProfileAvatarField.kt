@@ -32,7 +32,7 @@ internal fun ProfileAvatarField(url: String, onChange: (String) -> Unit,
     val injected=LocalAvatarLoader.current
     val loader: suspend (String,Long)->ImageBitmap? = remember(automaticLoader,injected,url,scope) {
         if(url.isNotBlank() && injected === DefaultAvatarLoader) { source: String, age: Long ->
-            RemoteBitmaps.fetch(source,fullSize=true,retry=age==0L,scope=scope)?.asImageBitmap()
+            RemoteBitmaps.fetchFresh(source,age,scope=scope,fullSize=true)?.asImageBitmap()
         } else automaticLoader
     }
     var attempt by remember(source,scope) { mutableIntStateOf(0) }
@@ -40,7 +40,13 @@ internal fun ProfileAvatarField(url: String, onChange: (String) -> Unit,
     var image by remember(source,scope) { mutableStateOf<ImageBitmap?>(null) }
     var failure by remember(source,scope) { mutableStateOf<com.boxlabs.hexdroid.AvatarFailure?>(null) }
     var expanded by remember(source,scope) { mutableStateOf(false) }
-    LaunchedEffect(source,scope,refreshToken, mayLoad, valid, attempt, loader) {
+    var resumeRevision by remember(source,scope) { mutableIntStateOf(0) }
+    var hasResumed by remember(source,scope) { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(source,scope) {
+        if (hasResumed) resumeRevision++ else hasResumed=true
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(source,scope,refreshToken,resumeRevision, mayLoad, valid, attempt, loader) {
         image = null; failure = null; loading = false
         if (source == null || !valid || !mayLoad) return@LaunchedEffect
         loading = true

@@ -86,6 +86,13 @@ fun AppRoot(
 ) {
     val mainActivity = LocalContext.current as? com.boxlabs.hexdroid.MainActivity
     val state by vm.state.collectAsStateWithLifecycle()
+    androidx.lifecycle.compose.LifecycleResumeEffect(
+        vm,state.screen,state.connections.mapValues { it.value.connected to it.value.hasUserMetadata },
+        state.settings.chatZonaAvatarsEnabled,state.settings.avatarWifiOnly
+    ) {
+        state.connections.filterValues { it.connected }.keys.forEach { vm.refreshAvatarSources(it) }
+        onPauseOrDispose { }
+    }
     var settingsPrivacyRequested by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(state.whoisWindows.map { window -> Triple(window.id,window.network,window.nick to state.connections[window.network]?.let { it.accountAvatars.account(window.nick,it.avatarCaseMapping) }) },state.settings.chatZonaAvatarsEnabled) {
         if(state.settings.chatZonaAvatarsEnabled) state.whoisWindows.forEach { vm.requestAvatarMetadata(it.network,it.nick) }

@@ -50,28 +50,20 @@ internal fun migrateWhoisDestinations(value: Int, presentationVersion: Int): Int
     else ReplyDestination.sanitize(if (value and ReplyDestination.PRIVATE != 0) (value and ReplyDestination.PRIVATE.inv()) or ReplyDestination.FLOATING else value, ReplyDestination.WHOIS_MASK, ReplyDestination.WHOIS_DEFAULT)
 
 internal data class NickToken(val start: Int, val cursor: Int, val end: Int, val prefix: String, val hadAt: Boolean)
-/** Command routing arguments are never decorated with message-completion templates. */
-internal fun plainNickArgument(text: String, start: Int): Boolean {
-    if (!text.startsWith("/") || text.startsWith("//") || start == 0) return false
-    val previous = text.substring(0, start).trim().split(Regex("\\s+"))
-    val command = previous.first().removePrefix("/").lowercase(java.util.Locale.ROOT)
-    val commandEnd = text.indexOfFirst { it.isWhitespace() }.let { if (it < 0) text.length else it }
-    var firstStart = commandEnd
-    while (firstStart < text.length && text[firstStart].isWhitespace()) firstStart++
-    var firstEnd = firstStart
-    while (firstEnd < text.length && !text[firstEnd].isWhitespace()) firstEnd++
-    val service = text.substring(firstStart,firstEnd).substringBefore('@').lowercase(java.util.Locale.ROOT)
-    val services = setOf("nick","chan","nickserv","chanserv","authserv","operserv","memoserv","botserv","hostserv","ipvirtual")
-    return when (command) {
-        "msg", "m", "notice", "query" -> start in firstStart..firstEnd || service in services
-        "me", "action", "say" -> false
-        else -> true
-    }
+/** Remove only the invisible prefix before a slash; keep deliberately styled bodies. */
+internal fun slashCommandText(text: String): String? {
+    val slash = text.indexOf('/')
+    if (slash < 0 || stripIrcFormatting(text.substring(0,slash)).isNotBlank()) return null
+    return text.substring(slash)
 }
+
+/** Command arguments use literal nicks; // remains escaped message text. */
+internal fun plainNickArgument(text: String, start: Int): Boolean =
+    start > 0 && slashCommandText(text)?.let { !it.startsWith("//") } == true
 
 internal fun nickToken(text: String, cursor: Int): NickToken? {
     if (cursor !in 0..text.length) return null
-    val commaSeparates = text.startsWith("/") && !text.startsWith("//")
+    val commaSeparates = slashCommandText(text)?.let { !it.startsWith("//") } == true
     fun separator(c: Char) = c.isWhitespace() || (commaSeparates && c == ',')
     var start = cursor
     while (start > 0 && !separator(text[start - 1])) start--
