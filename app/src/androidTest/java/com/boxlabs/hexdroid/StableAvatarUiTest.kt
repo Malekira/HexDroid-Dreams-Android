@@ -71,7 +71,7 @@ class StableAvatarUiTest {
             val registry=androidx.lifecycle.LifecycleRegistry(this)
             override val lifecycle: androidx.lifecycle.Lifecycle get()=registry
         }
-        compose.runOnIdle { owner.registry.currentState=androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.runOnUiThread { owner.registry.currentState=androidx.lifecycle.Lifecycle.State.RESUMED }
         val calls=java.util.concurrent.atomic.AtomicInteger()
         val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).asImageBitmap()
         val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={_,_->calls.incrementAndGet();bitmap}
