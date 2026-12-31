@@ -263,7 +263,7 @@ internal class PhotoAccountController(
         vm.viewModelScope.launch {
             val token=withContext(Dispatchers.IO) { runCatching { tokens.read(s.identity) }.getOrNull() }
             if(runCatching { verify(s) }.isSuccess) {
-                if(token!=null) refresh(net) else offerInvitation(s)
+                if(token!=null) refreshLinkedIfDue(net) else offerInvitation(s)
             }
         }
     }

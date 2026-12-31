@@ -103,4 +103,20 @@ class StableAvatarUiTest {
         compose.onNodeWithTag("avatar-full-image").assertExists()
     }
 
+    @Test fun profilePreviewKeepsItsPhotoWhenRefreshFails() {
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).asImageBitmap()
+        val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={_,_->if(calls.incrementAndGet()==1) bitmap else null}
+        compose.setContent {
+            CompositionLocalProvider(LocalAvatarLoader provides loader) {
+                ProfileAvatarField("https://chat-avatars.chateagratis.net/profile.png",{},downloadsAllowed=true)
+            }
+        }
+        compose.waitUntil(5000) { calls.get()==1 }
+        compose.onNodeWithTag("profile-avatar-preview").assertExists()
+        compose.onNodeWithTag("profile-avatar-refresh").performClick()
+        compose.waitUntil(5000) { calls.get()==2 };compose.waitForIdle()
+        compose.onNodeWithTag("profile-avatar-preview").assertExists()
+    }
+
 }

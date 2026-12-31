@@ -47,14 +47,15 @@ internal fun ProfileAvatarField(url: String, onChange: (String) -> Unit,
         onPauseOrDispose { }
     }
     LaunchedEffect(source,scope,refreshToken,resumeRevision, mayLoad, valid, attempt, loader) {
-        image = null; failure = null; loading = false
+        failure = null; loading = false
         if (source == null || !valid || !mayLoad) return@LaunchedEffect
         loading = true
         try {
             if (attempt == 0) kotlinx.coroutines.delay(350)
             if (attempt > 0) RemoteBitmaps.invalidate(source,scope)
-            image = loader(source, if (attempt > 0) 0L else com.boxlabs.hexdroid.CHATZONA_AVATAR_REFRESH_MS)
-            if (image == null) failure = RemoteBitmaps.failure(source,scope=scope)
+            val loaded = loader(source, if (attempt > 0) 0L else com.boxlabs.hexdroid.CHATZONA_AVATAR_REFRESH_MS)
+            if (loaded != null) image = loaded
+            else failure = RemoteBitmaps.failure(source,scope=scope)
         } finally { loading = false }
     }
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -74,12 +75,12 @@ internal fun ProfileAvatarField(url: String, onChange: (String) -> Unit,
             }
             when {
                 !mayLoad -> Text(stringResource(if (proxied) R.string.dreams_avatar_proxy_disabled else R.string.dreams_avatar_option_disabled), modifier = Modifier.testTag("profile-avatar-disabled"))
-                loading -> CircularProgressIndicator(Modifier.size(32.dp).testTag("profile-avatar-loading"))
                 image != null -> {
                     Image(image!!, stringResource(R.string.dreams_full_avatar), contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxWidth().height(160.dp).clickable { expanded = true }.testTag("profile-avatar-preview"))
                     TextButton(onClick = { expanded = true }) { Text(stringResource(R.string.dreams_avatar_enlarge)) }
                 }
+                loading -> CircularProgressIndicator(Modifier.size(32.dp).testTag("profile-avatar-loading"))
                 else -> Text(stringResource(avatarFailureText(failure)), modifier = Modifier.testTag("profile-avatar-error"))
             }
             if (mayLoad) TextButton(onClick = { attempt++ }, enabled = !loading, modifier = Modifier.testTag("profile-avatar-refresh")) {

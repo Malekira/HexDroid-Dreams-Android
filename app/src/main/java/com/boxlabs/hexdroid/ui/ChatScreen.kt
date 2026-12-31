@@ -4875,6 +4875,7 @@ fun ChatScreen(
             onDismiss = { expandedAvatar = null; val key=avatarRefreshKey(nick);manualAvatarRefresh[key]=(manualAvatarRefresh[key] ?: 0)+1 },
             scope=avatarScopeFor(nick),
             onRefreshSource = { viewModel?.refreshAvatarSources(selNetId,nick,force=true) })
+        else LaunchedEffect(nick) { expandedAvatar = null }
     }
     if (showNotifyContacts) {
         state.networks.firstOrNull { it.id == selNetId }?.let { profile ->
