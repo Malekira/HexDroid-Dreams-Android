@@ -128,8 +128,10 @@ class NickCompletionWindowsUiTest {
         compose.setContent { Chat(phone = true) }
         val input = compose.onNodeWithTag("chat-input")
         input.performTextReplacement("/notice Al")
-        compose.onNodeWithTag("nick-tab-button").performClick()
-        compose.onNodeWithTag("nick-tab-button").performClick()
+        compose.onNodeWithTag("nick-tab-button").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        input.assertTextEquals("/notice Alfred ")
+        compose.onNodeWithTag("nick-tab-button").performSemanticsAction(SemanticsActions.OnClick) { it() }
+        input.assertTextEquals("/notice Alice ")
         input.performTextInput("hola")
         compose.onNodeWithContentDescription(context.getString(R.string.chat_send_message)).performClick()
         compose.runOnIdle {
