@@ -1,7 +1,7 @@
 /* HexDreams IRC — GPL-3.0-or-later. */
 package com.boxlabs.hexdroid
 
-internal enum class NickListRole { NORMAL, VOICE, HALFOP, OP, BOT, IRC_OPER, ADMIN }
+internal enum class NickListRole { NORMAL, REGISTERED, VOICE, HALFOP, OP, BOT, IRC_OPER, ADMIN }
 
 internal fun nickListRole(display: String, connection: NetConnState): NickListRole {
     val symbols = connection.prefixSymbols
@@ -18,6 +18,7 @@ internal fun nickListRole(display: String, connection: NetConnState): NickListRo
         'o' in modes || '@' in prefixes -> NickListRole.OP
         'h' in modes || '%' in prefixes -> NickListRole.HALFOP
         'v' in modes || '+' in prefixes -> NickListRole.VOICE
+        connection.accountAvatars.isRegistered(nick,connection.avatarCaseMapping) -> NickListRole.REGISTERED
         else -> NickListRole.NORMAL
     }
 }

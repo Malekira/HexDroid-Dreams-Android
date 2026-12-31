@@ -66,4 +66,57 @@ class StableAvatarUiTest {
         assertFalse((parse.invoke(repo,"{\"chatDefaultsVersion\":2,\"networkTabsAtBottom\":true}") as UiSettings).networkTabsAtBottom)
         assertTrue((parse.invoke(repo,"{\"chatDefaultsVersion\":3,\"networkTabsAtBottom\":true}") as UiSettings).networkTabsAtBottom)
     }
+    @Test fun returningToForegroundRevalidatesWithoutPollingOrBlanking() {
+        val owner=object : androidx.lifecycle.LifecycleOwner {
+            val registry=androidx.lifecycle.LifecycleRegistry(this)
+            override val lifecycle: androidx.lifecycle.Lifecycle get()=registry
+        }
+        compose.runOnUiThread { owner.registry.currentState=androidx.lifecycle.Lifecycle.State.RESUMED }
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).asImageBitmap()
+        val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={_,_->calls.incrementAndGet();bitmap}
+        compose.setContent {
+            CompositionLocalProvider(LocalAvatarLoader provides loader,androidx.lifecycle.compose.LocalLifecycleOwner provides owner) {
+                AvatarThumbnail("https://chat-avatars.chateagratis.net/resume.png","Nick",onOpen={})
+            }
+        }
+        compose.waitUntil(5000) { calls.get()==1 };compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(120_000);compose.waitForIdle()
+        assertEquals(1,calls.get())
+        compose.runOnIdle { owner.registry.currentState=androidx.lifecycle.Lifecycle.State.STARTED }
+        compose.runOnIdle { owner.registry.currentState=androidx.lifecycle.Lifecycle.State.RESUMED }
+        compose.waitUntil(5000) { calls.get()==2 }
+        compose.onNodeWithContentDescription(context.getString(R.string.dreams_expand_avatar,"Nick")).assertExists()
+    }
+    @Test fun viewerRefreshCanFollowANewPublishedUrlWhileRemainingOpen() {
+        val old="https://chat-avatars.chateagratis.net/avatar/Chat/Account/old.png"
+        val current=old.replace("old.png","current.png")
+        var url by mutableStateOf(old)
+        val calls=CopyOnWriteArrayList<String>()
+        val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).asImageBitmap()
+        compose.setContent { AvatarViewer(url,"Nick",onDismiss={},
+            load={ source,_ -> calls+=source;bitmap },onRefreshSource={ url=current }) }
+        compose.waitUntil(5000) { calls.contains(old) }
+        compose.onNodeWithText("Actualizar foto").performClick()
+        compose.waitUntil(5000) { calls.contains(current) }
+        compose.onNodeWithTag("avatar-viewer").assertExists()
+        compose.onNodeWithTag("avatar-full-image").assertExists()
+    }
+
+    @Test fun profilePreviewKeepsItsPhotoWhenRefreshFails() {
+        val calls=java.util.concurrent.atomic.AtomicInteger()
+        val bitmap=Bitmap.createBitmap(8,8,Bitmap.Config.ARGB_8888).asImageBitmap()
+        val loader:suspend(String,Long)->androidx.compose.ui.graphics.ImageBitmap?={_,_->if(calls.incrementAndGet()==1) bitmap else null}
+        compose.setContent {
+            CompositionLocalProvider(LocalAvatarLoader provides loader) {
+                ProfileAvatarField("https://chat-avatars.chateagratis.net/profile.png",{},downloadsAllowed=true)
+            }
+        }
+        compose.waitUntil(5000) { calls.get()==1 }
+        compose.onNodeWithTag("profile-avatar-preview").assertExists()
+        compose.onNodeWithTag("profile-avatar-refresh").performClick()
+        compose.waitUntil(5000) { calls.get()==2 };compose.waitForIdle()
+        compose.onNodeWithTag("profile-avatar-preview").assertExists()
+    }
+
 }

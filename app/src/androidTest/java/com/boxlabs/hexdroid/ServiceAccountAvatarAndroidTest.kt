@@ -27,7 +27,7 @@ class ServiceAccountAvatarAndroidTest {
         assertNull(parseServiceAvatar(token(claims().put("iss","https://evil.example")),now))
         assertNull(parseServiceAvatar(token(claims().put("aud","other")),now))
         assertNull(parseServiceAvatar(token(claims().put("avatar","https://user:password@example.com/a.png")),now))
-        assertNull(parseServiceAvatar(token(claims().put("avatar","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png")),now))
+        assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/Account.png",parseServiceAvatar(token(claims().put("avatar","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png")),now)?.url)
         assertNull(parseServiceAvatar(token(claims().put("name","")),now))
         val missing=claims();missing.remove("avatar")
         assertNull(parseServiceAvatar(token(missing),now))
@@ -91,7 +91,8 @@ class ServiceAccountAvatarAndroidTest {
                 vm.handleEvent(a.id,hint)
                 assertNull(vm.state.value.connections.getValue(a.id).accountAvatars.url("Different","rfc1459"))
                 vm.runtimes[a.id]=IrcViewModel.NetRuntime(a.id,client())
-                vm._state.update { st -> st.copy(connections=st.connections+(a.id to NetConnState(connected=true,myNick="Visible"))) }
+                vm._state.update { st -> st.copy(connections=st.connections+(a.id to NetConnState(connected=true,myNick="Visible",
+                    accountAvatars=AccountAvatarDirectory(photos=vm.avatarWithdrawals.seed(a.id))))) }
                 vm.handleEvent(a.id,IrcEvent.AccountChanged("Visible","account"))
                 assertNull(vm.state.value.connections.getValue(a.id).accountAvatars.url("Visible","rfc1459"))
                 assertNull(vm.serviceAccountAvatars[a.id])

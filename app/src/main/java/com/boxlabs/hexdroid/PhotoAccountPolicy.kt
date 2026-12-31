@@ -43,7 +43,7 @@ internal fun photoLoginNavigation(value: String): Boolean = runCatching {
         uri.port in listOf(-1,443) && uri.rawUserInfo==null
 }.getOrDefault(false)
 internal fun photoProfileNameValid(name: String): Boolean =
-    name.isNotBlank() && name.length<=128 && name.none { it.isWhitespace() || it.isISOControl() || it in "/\\|" }
+    name.isNotBlank() && name.length<=128 && name.none { it.isWhitespace() || it.isISOControl() || it == '/' || it.code == 92 }
 internal data class PhotoCropRect(val left: Int,val top: Int,val side: Int)
 internal fun photoCropRect(width: Int,height: Int,zoom: Float,x: Float,y: Float): PhotoCropRect {
     require(width>0 && height>0 && listOf(zoom,x,y).all { it.isFinite() } &&

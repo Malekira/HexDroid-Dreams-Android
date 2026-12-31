@@ -349,6 +349,7 @@ internal fun IrcViewModel.handleStateEvent(netId: String, ev: IrcEvent) {
         is IrcEvent.WhoxReply -> {
             ev.realname?.let { noteWebPhoto(netId, ev.nick, it) }
             ev.isOper?.let { noteOper(netId, ev.nick, it) }
+            ev.isRegistered?.let { noteAvatarRegistration(netId,ev.nick,it) }
             // WHOX 354 reply: update away status from flags field.
             val fold = casefoldText(netId, ev.nick)
 

@@ -74,6 +74,10 @@ class PhotoLoginActivity: ComponentActivity() {
             override fun onPageStarted(view: WebView,url: String,favicon: android.graphics.Bitmap?) {
                 if (navigate(url)) view.stopLoading()
             }
+            // OAuth can update only the fragment: onPageStarted is not called then.
+            override fun doUpdateVisitedHistory(view: WebView,url: String,isReload: Boolean) {
+                if (navigate(url)) view.stopLoading()
+            }
             override fun onReceivedSslError(view: WebView,handler: SslErrorHandler,error: SslError) {
                 handler.cancel();complete(error="No se pudo verificar el certificado del servicio de cuentas.")
             }

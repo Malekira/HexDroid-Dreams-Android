@@ -889,6 +889,8 @@ fun ChatScreen(
         if (custom != null && base in allMyNicks) return Color(custom)
         // A user's self-chosen colour (via metadata) wins over the hash, but never
         // over your own manual override for your own nick, handled above.
+        if (accountPhotos.isRegistered(baseNick(nick),avatarMapping))
+            return NickColors.registeredColor(bgLum)
         metadataNickColor(base)?.let { return it }
         // Stable hash-based colour for messages — never changes regardless of who
         // else is in the channel. The nicklist panel uses nicklistColorMap
@@ -944,6 +946,14 @@ fun ChatScreen(
     val manualAvatarRefresh = remember(selNetId) { androidx.compose.runtime.mutableStateMapOf<String,Int>() }
     fun avatarRefreshKey(nick:String)=com.boxlabs.hexdroid.ircCasefold(baseNick(nick),selConn?.avatarCaseMapping ?: "rfc1459")
     fun avatarRefreshFor(nick:String)=manualAvatarRefresh[avatarRefreshKey(nick)] ?: 0
+    androidx.lifecycle.compose.LifecycleResumeEffect(selNetId,selected,avatarDownloadsAllowed,selConn?.connected,selConn?.hasUserMetadata) {
+        if (avatarDownloadsAllowed) viewModel?.refreshAvatarSources(selNetId,selBufName)
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(showMetadataEditor,showNickActions,selectedNick) {
+        if (avatarDownloadsAllowed && (showMetadataEditor || showNickActions))
+            viewModel?.refreshAvatarSources(selNetId,if(showNickActions) selectedNick else myNick)
+    }
     var showRegistration by remember(selNetId) { mutableStateOf(false) }
     var topicExpanded by remember(selected, topic) { mutableStateOf(false) }
     var topicHasOverflow by remember(selected, topic) { mutableStateOf(false) }
@@ -982,14 +992,9 @@ fun ChatScreen(
         val t = input.text.trim()
         if (t.isEmpty()) return
 
-        // Build IRC formatting prefix based on active formatting state
-        // Strip any leading IRC formatting bytes from the raw input for command detection.
-        // This mirrors the ViewModel's strippedForCommandCheck so we agree on what's a command.
-        val isCommand = t.trimStart('\u0002', '\u0003', '\u000f', '\u0016', '\u001d', '\u001e', '\u001f')
-            .replace(Regex("^\u0003\\d{0,2}(?:,\\d{0,2})?"), "")
-            .startsWith("/")
-
-        val formattedText = if (isCommand) t else com.boxlabs.hexdroid.WritingStyle(
+        val commandText = com.boxlabs.hexdroid.slashCommandText(t)
+        val isCommand = commandText != null
+        val formattedText = commandText ?: com.boxlabs.hexdroid.WritingStyle(
             selectedFgColor, selectedBgColor, boldActive, italicActive, underlineActive, reverseActive,
         ).apply(t)
 
@@ -3206,7 +3211,8 @@ fun ChatScreen(
             val liveCycle = nickCycle?.takeIf { it.text == input.text && it.cursor == input.selection.start }
             val matches = (liveCycle?.prefix ?: nickQuery)?.let { completionMatches(completionNicks, it, selConn?.avatarCaseMapping ?: "rfc1459",preserveOrder = true) }.orEmpty()
             // Suggestions never edit the draft until the user chooses one or presses Tab.
-            if (state.settings.nickCompletion.enabled && matches.isNotEmpty() && cmdQuery == null && subCmdQuery == null) {
+            val commandDraft = com.boxlabs.hexdroid.slashCommandText(input.text)?.let { !it.startsWith("//") } == true
+            if (!commandDraft && state.settings.nickCompletion.enabled && matches.isNotEmpty() && cmdQuery == null && subCmdQuery == null) {
                 NickChoiceList(matches, liveCycle?.let { it.matches[it.index] }) { nick ->
                     val token = liveCycle?.let { NickToken(it.start, it.cursor, it.cursor, "", it.hadAt) } ?: completionToken
                     if (token != null) {
@@ -4862,9 +4868,14 @@ fun ChatScreen(
         )
     }
 
-    expandedAvatar?.let { (url, nick) ->
-        // Closing the viewer leaves the room and any nick sheet open behind it.
-        if (avatarFor(nick) == url) AvatarViewer(url, nick, onDismiss = { expandedAvatar = null; val key=avatarRefreshKey(nick);manualAvatarRefresh[key]=(manualAvatarRefresh[key] ?: 0)+1 }, scope=avatarScopeFor(nick))
+    expandedAvatar?.let { (_, nick) ->
+        // Follow a newly published URL while open; removal/logout closes the image.
+        val liveUrl = avatarFor(nick)
+        if (liveUrl != null) AvatarViewer(liveUrl, nick,
+            onDismiss = { expandedAvatar = null; val key=avatarRefreshKey(nick);manualAvatarRefresh[key]=(manualAvatarRefresh[key] ?: 0)+1 },
+            scope=avatarScopeFor(nick),
+            onRefreshSource = { viewModel?.refreshAvatarSources(selNetId,nick,force=true) })
+        else LaunchedEffect(nick) { expandedAvatar = null }
     }
     if (showNotifyContacts) {
         state.networks.firstOrNull { it.id == selNetId }?.let { profile ->

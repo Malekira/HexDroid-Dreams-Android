@@ -44,6 +44,8 @@ class PhotoAccountPolicyTest {
         for (zoom in listOf(0f,4f,Float.NaN,Float.POSITIVE_INFINITY)) {
             try { photoCropRect(1000,500,zoom,.5f,.5f);fail("Invalid zoom accepted") } catch (_: IllegalArgumentException) {}
         }
+        assertTrue(photoProfileNameValid("B||ueSky"))
+        assertTrue(photoProfileNameValid("[Account]"))
         assertFalse(photoProfileNameValid("other/account"))
         assertFalse(photoProfileNameValid("other\naccount"))
         assertEquals("account",photoAccountName("AcCoUnT"))

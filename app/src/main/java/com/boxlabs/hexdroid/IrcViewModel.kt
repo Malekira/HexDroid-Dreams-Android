@@ -3185,22 +3185,55 @@ fun startAddNetwork() {
     }
 
     internal val serviceAccountAvatars = java.util.concurrent.ConcurrentHashMap<String, SessionAccountAvatar>()
-    private val avatarMetadataRequestedAt = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val avatarMetadataRequestedAt = java.util.concurrent.ConcurrentHashMap<String, Pair<IrcClient,Long>>()
+    private val avatarSyncRequestedAt = java.util.concurrent.ConcurrentHashMap<String, Pair<IrcClient,Long>>()
 
-    /** Sparse GET for private partners/nick sheets; room members already arrive through SUB avatar. */
+    /** Revalidate public avatar sources without WHO/WHOIS or requiring a web login. */
+    fun refreshAvatarSources(netId: String, target: String? = null, force: Boolean = false) {
+        val st = _state.value
+        val settings = st.settings
+        val profile = st.networks.firstOrNull { it.id == netId } ?: return
+        val conn = st.connections[netId] ?: return
+        if (!conn.connected || !settings.chatZonaAvatarsEnabled ||
+            profile.proxyType != com.boxlabs.hexdroid.connection.ProxyType.NONE ||
+            (settings.avatarWifiOnly && !photoAccountWifi(appContext))) return
+        photoAccounts.refreshLinkedIfDue(netId,force)
+        requestAvatarMetadata(netId,conn.myNick,force)
+        val name = target?.takeIf { it.isNotBlank() && it.none { c -> c.isWhitespace() || c.isISOControl() } } ?: return
+        if (name.first() !in conn.chanTypes) {
+            requestAvatarMetadata(netId,name,force)
+            return
+        }
+        if (!serverSupportsMetadata(netId)) return
+        val client = runtimes[netId]?.client ?: return
+        val key = netId + "::" + ircCasefold(name,conn.avatarCaseMapping)
+        val now = System.currentTimeMillis()
+        val previous = avatarSyncRequestedAt[key]
+        if (!force && previous != null && previous.first === client && now - previous.second < 60_000L) return
+        if (avatarSyncRequestedAt.size > 512) avatarSyncRequestedAt.clear()
+        avatarSyncRequestedAt[key] = client to now
+        viewModelScope.launch {
+            if (runtimes[netId]?.client === client && _state.value.connections[netId]?.connected == true)
+                runCatching { client.sendMetadata(name,"SYNC") }
+        }
+    }
+
+    /** Sparse GET, throttled per client so reconnects never inherit an old request. */
     fun requestAvatarMetadata(netId: String, nick: String, force: Boolean = false) {
-        val profile = _state.value.networks.firstOrNull { it.id == netId } ?: return
         if (!serverSupportsMetadata(netId)) return
         if (nick.isBlank() || nick.startsWith("*") || nick.any { it.isWhitespace() || it.isISOControl() }) return
+        val client = runtimes[netId]?.client ?: return
         val key = "$netId::${casefoldText(netId, nick)}"
         val now = System.currentTimeMillis()
         val identity = _state.value.connections[netId]?.accountAvatars?.account(nick,_state.value.connections[netId]?.avatarCaseMapping ?: "rfc1459") ?: return
-        if (!force && avatarMetadataRequestedAt[key]?.let { now - it < 60_000 } == true) return
+        val previous = avatarMetadataRequestedAt[key]
+        if (!force && previous != null && previous.first === client && now - previous.second < 60_000L) return
         if (avatarMetadataRequestedAt.size > 512) avatarMetadataRequestedAt.clear()
-        avatarMetadataRequestedAt[key] = now
+        avatarMetadataRequestedAt[key] = client to now
         viewModelScope.launch {
-            if (_state.value.connections[netId]?.accountAvatars?.account(nick,_state.value.connections[netId]?.avatarCaseMapping ?: "rfc1459") == identity)
-                runCatching { runtimes[netId]?.client?.sendMetadata(nick, "GET", "avatar avatar-url") }
+            if (runtimes[netId]?.client === client &&
+                _state.value.connections[netId]?.accountAvatars?.account(nick,_state.value.connections[netId]?.avatarCaseMapping ?: "rfc1459") == identity)
+                runCatching { client.sendMetadata(nick, "GET", "avatar avatar-url") }
         }
     }
 

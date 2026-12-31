@@ -493,6 +493,9 @@ internal fun IrcViewModel.handleServerEvent(netId: String, ev: IrcEvent) {
                     }
                     is IrcEvent.ServerText -> {
                         val code = ev.code
+                        if (code == "307") {
+                            (ev.whoisNick ?: ev.whoisParams.getOrNull(1))?.let { noteAvatarRegistration(netId,it,true) }
+                        }
                         if (code == "313") {
                             val nick = ev.whoisNick ?: ev.whoisParams.getOrNull(1)
                             if (nick != null) noteOper(netId, nick, true, ev.text.contains("admin", ignoreCase = true))
@@ -627,6 +630,9 @@ internal fun IrcViewModel.handleServerEvent(netId: String, ev: IrcEvent) {
                             it.copy(userModes = updatedUserModes(it.userModes, ev.modes, ev.snapshot),
                                 userModesKnown = it.userModesKnown || ev.snapshot)
                         }
+                        val current = _state.value.connections[netId]
+                        if (current != null && (ev.snapshot || ev.modes.contains('r')))
+                            noteAvatarRegistration(netId,current.myNick,'r' in current.userModes)
                         _state.update { st ->
                             if (netId !in st.privateModeMessages) st else st.copy(privateModeMessages = st.privateModeMessages +
                                 (netId to "Modos informados por el servidor: +${st.connections[netId]?.userModes.orEmpty()}"))

@@ -13,6 +13,7 @@ internal fun nickListRoleColor(role: NickListRole, backgroundLuminance: Float, n
         NickListRole.OP -> if (dark) Color(0xFF82B9FF) else Color(0xFF175AA0)
         NickListRole.HALFOP -> if (dark) Color(0xFF70D6EA) else Color(0xFF00687B)
         NickListRole.VOICE -> if (dark) Color(0xFFA3D982) else Color(0xFF356A17)
+        NickListRole.REGISTERED -> NickColors.registeredColor(backgroundLuminance)
         NickListRole.NORMAL -> normal
     }
 }

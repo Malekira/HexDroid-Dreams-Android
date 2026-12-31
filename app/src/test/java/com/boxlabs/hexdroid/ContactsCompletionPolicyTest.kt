@@ -25,11 +25,11 @@ class ContactsCompletionPolicyTest {
             completeNickToken(kick,nickToken(kick,kick.indexOf(" razón"))!!,"Alice",decorated).first)
         assertEquals("/notice Alice ",completeNickToken("/notice ",nickToken("/notice ",8)!!,"Alice",decorated).first)
     }
-    @Test fun commandBodiesKeepMulticolorButBotCommandsRemainPlain() {
+    @Test fun commandBodiesAndBotCommandsRemainPlain() {
         val text = "/msg Bob Al"
         val result = completeNickToken(text,nickToken(text,text.length)!!,"Alice",decorated).first
-        assertEquals("/msg Bob [Alice] ",stripIrcFormatting(result))
-        assertTrue(result.contains("\u000304"))
+        assertEquals("/msg Bob Alice ",result)
+        assertFalse(result.any { it.isISOControl() })
         val bot = "/msg Nick Ghost Al"
         assertEquals("/msg Nick Ghost Alice ",completeNickToken(bot,nickToken(bot,bot.length)!!,"Alice",decorated).first)
     }

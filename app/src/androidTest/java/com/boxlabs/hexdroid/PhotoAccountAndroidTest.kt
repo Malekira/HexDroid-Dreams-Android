@@ -91,6 +91,28 @@ internal suspend fun withPhotoFixture(block: suspend (PhotoTestFixture)->Unit) {
 }
 
 class PhotoAccountAndroidTest {
+    @Test fun specialAccountCanLoginPublishLegacyPhotoAndKeepItAfterNickChange()=runBlocking {
+        withPhotoFixture { f ->
+            val identity=ownAvatarIdentity(f.net,"irc.chatzona.org","b||uesky")
+            try {
+                f.transport.name="B||ueSky"
+                f.transport.avatar="https://chat-avatars.chateagratis.net/avatar/Chat/B%7C%7CueSky.png"
+                withContext(Dispatchers.Main) {
+                    f.vm.setNetConn(f.net) { it.copy(myAccount="b||uesky",
+                        accountAvatars=AccountAvatarDirectory(providerHost="irc.chatzona.org").bind(it.myNick,"B||ueSky","rfc1459")) }
+                }
+                f.login()
+                assertEquals(f.transport.avatar,f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.NickChanged("Visible","NewVisible")) }
+                assertEquals(f.transport.avatar,f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.OwnUserModes("-r")) }
+                assertNull(f.photo())
+                withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.OwnUserModes("+r")) }
+                assertEquals(f.transport.avatar,f.photo())
+                assertFalse(f.transport.onMain)
+            } finally { withContext(Dispatchers.IO) { f.store.clearPhotoAccountToken(identity) } }
+        }
+    }
     @Test fun loginUsesVerifiedAccountAndEncryptedStorageAndRefreshSurvivesNickChanges()=runBlocking {
         withPhotoFixture { f ->
             f.login()
@@ -287,7 +309,7 @@ class PhotoAccountAndroidTest {
             } finally { file.delete() }
         }
     }
-    @Test fun invalidImagesAndUnversionedUploadUrlsAreRejectedBeforeProfileUpdate()=runBlocking {
+    @Test fun invalidImagesAreRejectedAndServerReturnedLegacyUploadUrlsAreAccepted()=runBlocking {
         withContext(Dispatchers.IO) {
             try { decodeAccountPhoto(byteArrayOf(1,2,3));fail("Non-image accepted") } catch (_: PhotoAccountError) {}
             try { decodeAccountPhoto(ByteArray(5*1024*1024+1));fail("Oversized image accepted") } catch (_: PhotoAccountError) {}
@@ -296,9 +318,43 @@ class PhotoAccountAndroidTest {
                 paths+=path
                 PhotoHttpReply(200,JSONObject().put("status","ok").put("data","https://chat-avatars.chateagratis.net/avatar/Chat/Account.png").toString())
             })
-            try { api.upload("token",PhotoProfile("Account","Chat",""),byteArrayOf(1));fail("Old alias accepted") } catch (_: PhotoAccountError) {}
+            assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/Account.png",api.upload("token",PhotoProfile("Account","Chat",""),byteArrayOf(1)))
             assertEquals(1,paths.size)
             assertTrue(paths.none { it.startsWith("/api/update-user") })
         }
     }
+    @Test fun savedWebSessionRefreshesWithoutAnotherLoginAndIsThrottled()=runBlocking {
+        withPhotoFixture { f ->
+            f.login()
+            f.transport.avatar=f.transport.avatar.replace("current","changed-elsewhere")
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true)) }
+                f.controller.refreshLinkedIfDue(f.net,force=true)
+            }
+            f.until { f.photo()==f.transport.avatar && f.controller.state.value[f.net]?.busy==false }
+            val requests=f.transport.requests.size
+            withContext(Dispatchers.Main) { repeat(3) { f.controller.refreshLinkedIfDue(f.net) } }
+            delay(150)
+            assertEquals(requests,f.transport.requests.size)
+            assertFalse(f.transport.onMain)
+        }
+    }
+    @Test fun publicIrcPhotoDoesNotRequireOrOpenAWebSession()=runBlocking {
+        withPhotoFixture { f ->
+            val current=f.transport.avatar
+            withContext(Dispatchers.Main) {
+                f.vm._state.update { it.copy(settings=it.settings.copy(chatZonaAvatarsEnabled=true,askAvatarWebLogin=false)) }
+                f.vm.handleEvent(f.net,IrcEvent.MetadataChanged("Visible","avatar","*",current))
+                f.controller.refreshLinkedIfDue(f.net)
+            }
+            delay(150)
+            assertEquals(current,f.photo())
+            assertTrue(f.transport.requests.isEmpty())
+            assertTrue(f.controller.invitations.value.isEmpty())
+            val newer=current.replace("current","new-publication")
+            withContext(Dispatchers.Main) { f.vm.handleEvent(f.net,IrcEvent.MetadataChanged("Visible","avatar","*",newer)) }
+            assertEquals(newer,f.photo())
+        }
+    }
+
 }

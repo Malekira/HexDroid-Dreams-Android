@@ -42,7 +42,13 @@ fun AvatarThumbnail(url: String, nick: String, modifier: Modifier = Modifier, re
     // Retain the displayed bitmap during refresh, and never poll on a timer.
     // The legacy refreshEveryMs argument is only a cache-age budget now.
     var image by remember(url,scope) { mutableStateOf(RemoteBitmaps.cached(url,scope=scope)?.asImageBitmap()) }
-    LaunchedEffect(url,scope,refreshToken,loader) {
+    var resumeRevision by remember(url,scope) { mutableIntStateOf(0) }
+    var hasResumed by remember(url,scope) { mutableStateOf(false) }
+    androidx.lifecycle.compose.LifecycleResumeEffect(url,scope) {
+        if (hasResumed) resumeRevision++ else hasResumed=true
+        onPauseOrDispose { }
+    }
+    LaunchedEffect(url,scope,refreshToken,resumeRevision,loader) {
         val loaded=loader(url,if(refreshEveryMs>0L) refreshEveryMs else 60_000L)
         if(loaded!=null) image=loaded
     }
@@ -56,13 +62,15 @@ fun AvatarThumbnail(url: String, nick: String, modifier: Modifier = Modifier, re
 
 @Composable
 fun AvatarViewer(url: String, nick: String, onDismiss: () -> Unit,
-                 scope: String = "", refreshToken: Int = 0, load: (suspend (String, Boolean) -> ImageBitmap?)? = null) {
+                 scope: String = "", refreshToken: Int = 0, onRefreshSource: () -> Unit = {},
+                 load: (suspend (String, Boolean) -> ImageBitmap?)? = null) {
     var attempt by remember(url,scope) { mutableIntStateOf(0) }
     var loading by remember(url,scope,refreshToken) { mutableStateOf(true) }
     var image by remember(url,scope,refreshToken) { mutableStateOf<ImageBitmap?>(null) }
     LaunchedEffect(url, scope, refreshToken, attempt) {
         loading = true
-        image = if(load!=null) load(url, attempt > 0) else RemoteBitmaps.fetch(url,fullSize=true,retry=true,scope=scope)?.asImageBitmap()
+        if (attempt > 0) RemoteBitmaps.invalidate(url,scope)
+        image = if(load!=null) load(url, attempt > 0) else RemoteBitmaps.fetchFresh(url,if(attempt > 0) 0L else 60_000L,scope=scope,fullSize=true)?.asImageBitmap()
         loading = false
     }
     AlertDialog(onDismissRequest = onDismiss, modifier = Modifier.testTag("avatar-viewer"),
@@ -77,13 +85,13 @@ fun AvatarViewer(url: String, nick: String, onDismiss: () -> Unit,
                     else -> Column(horizontalAlignment = Alignment.CenterHorizontally) {
                         Icon(Icons.Default.Person,contentDescription = null,modifier = Modifier.size(44.dp))
                         Text(stringResource(avatarFailureText(RemoteBitmaps.failure(url, fullSize = true,scope=scope))))
-                        TextButton(onClick = { attempt++ }, modifier = Modifier.testTag("avatar-retry")) { Text(stringResource(R.string.dreams_retry)) }
+                        TextButton(onClick = { onRefreshSource(); attempt++ }, modifier = Modifier.testTag("avatar-retry")) { Text(stringResource(R.string.dreams_retry)) }
                     }
                 }
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.close)) } },
-        dismissButton = { TextButton(onClick = { attempt++ }) { Text("Actualizar foto") } })
+        dismissButton = { TextButton(onClick = { onRefreshSource(); attempt++ }) { Text("Actualizar foto") } })
 }
 
 @Composable

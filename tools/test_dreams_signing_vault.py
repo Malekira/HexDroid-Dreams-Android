@@ -17,7 +17,7 @@ from unittest.mock import patch
 
 from dreams_signing_vault import ALIAS, KEY_NAME, GitHubStore, VaultError, certificate_digest, prepare_signing
 
-OPTIONS = argparse.Namespace(apk=None, apksigner=None)
+OPTIONS = argparse.Namespace(apk=None, apksigner=None, adb=None, package='com.malekira.hexdroid.personal.debug')
 
 
 class FakeStore:
@@ -149,6 +149,20 @@ class DreamsVaultTest(unittest.TestCase):
                     prepare_signing(self.store, password, self.root / "invalid")
         self.assertIsNone(self.store.record)
 
+    def test_release_lookup_finds_private_drafts_beyond_the_first_page(self):
+        store = GitHubStore("owner-demo/repo-demo", "a" * 40)
+        draft = {"id": 123, "tag_name": "dreams-signing-vault", "draft": True, "assets": []}
+        with patch.object(store, "api", side_effect=[[{"tag_name": "other"}] * 100, [draft]]) as api:
+            self.assertEqual(draft, store.release())
+            self.assertEqual("releases?per_page=100&page=2", api.call_args.args[0])
+
+    def test_multiple_vault_drafts_never_choose_an_arbitrary_key(self):
+        store = GitHubStore("owner-demo/repo-demo", "a" * 40)
+        draft = {"tag_name": "dreams-signing-vault", "draft": True}
+        with patch.object(store, "api", return_value=[draft, dict(draft)]):
+            with self.assertRaisesRegex(VaultError, "varios borradores"):
+                store.release()
+
     def test_github_contract_creates_draft_and_never_clobbers_key(self):
         store = GitHubStore("owner-demo/repo-demo", "a" * 40)
         with patch.object(store, "gh", return_value='{"draft": true, "assets": []}') as request:
@@ -160,26 +174,81 @@ class DreamsVaultTest(unittest.TestCase):
             store.upload(Path("/tmp") / KEY_NAME)
             self.assertNotIn("--clobber", request.call_args.args[0])
 
+    def test_main_reuses_saved_key_and_exports_one_identity_for_every_variant(self):
+        import dreams_signing_vault
+        env_file = self.root / "github-env"
+        summary = self.root / "summary"
+        environment = {"DREAMS_SIGNING_PASSWORD": self.password, "GITHUB_REPOSITORY": "owner-demo/repo-demo",
+                       "GITHUB_SHA": "a" * 40, "GITHUB_ENV": str(env_file), "GITHUB_STEP_SUMMARY": str(summary)}
+        with patch.dict(os.environ, environment), patch.object(dreams_signing_vault, "GitHubStore", return_value=self.store):
+            with patch("sys.argv", ["dreams_signing_vault.py", "--directory", str(self.root / "main")]), patch("builtins.print") as output:
+                dreams_signing_vault.main()
+        values = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+        self.assertEqual(values["KEYSTORE_FILE"], values["PERSONAL_DEBUG_KEYSTORE_FILE"])
+        self.assertEqual(values["KEYSTORE_PASSWORD"], values["PERSONAL_DEBUG_KEYSTORE_PASSWORD"])
+        self.assertEqual(values["KEY_ALIAS"], values["PERSONAL_DEBUG_KEY_ALIAS"])
+        self.assertTrue(Path(values["KEYSTORE_FILE"]).is_file())
+        self.assertIn("download-existing-key", self.store.events)
+        self.assertEqual(1, self.store.events.count("upload-encrypted-key"))
+        self.assertNotIn(self.password, summary.read_text())
+        self.assertNotIn(self.password, str(output.mock_calls))
+
+    def adb(self, *arguments, check=True, text=None):
+        return subprocess.run([OPTIONS.adb, *arguments], input=text, capture_output=True, text=True, check=check)
+
     def test_real_apk_signing_reuses_certificate_across_runs(self):
         if not (OPTIONS.apk and OPTIONS.apksigner):
             self.skipTest("Pass --apk and --apksigner for APK integration")
         _, expected, _ = self.first_key()
-        for index in range(2):
-            key, digest, _ = prepare_signing(self.store, self.password, self.root / f"sign-run-{index}")
-            apk = self.root / f"signed-test-{index}.apk"
-            env = dict(os.environ, DREAMS_TEST_PASSWORD=self.password)
-            subprocess.run([OPTIONS.apksigner, "sign", "--ks", str(key), "--ks-key-alias", ALIAS,
-                            "--ks-pass", "env:DREAMS_TEST_PASSWORD", "--key-pass", "env:DREAMS_TEST_PASSWORD",
-                            "--out", str(apk), OPTIONS.apk], env=env, capture_output=True, check=True)
-            result = subprocess.run([OPTIONS.apksigner, "verify", "--print-certs", str(apk)], capture_output=True, text=True, check=True)
-            actual = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]+)", result.stdout).group(1).lower()
-            self.assertEqual(expected, digest)
-            self.assertEqual(expected, actual)
+        proof = secrets.token_hex(24)
+        installed = False
+        if OPTIONS.adb:
+            # This test may remove its package only on a disposable emulator.
+            self.assertEqual("1", self.adb("shell", "getprop", "ro.kernel.qemu").stdout.strip())
+            self.assertRegex(OPTIONS.package, r"^[A-Za-z0-9_.]+$")
+            self.adb("uninstall", OPTIONS.package, check=False)
+        try:
+            for index in range(2):
+                key, digest, _ = prepare_signing(self.store, self.password, self.root / f"sign-run-{index}")
+                apk = self.root / f"signed-test-{index}.apk"
+                env = dict(os.environ, DREAMS_TEST_PASSWORD=self.password)
+                subprocess.run([OPTIONS.apksigner, "sign", "--ks", str(key), "--ks-key-alias", ALIAS,
+                                "--ks-pass", "env:DREAMS_TEST_PASSWORD", "--key-pass", "env:DREAMS_TEST_PASSWORD",
+                                "--out", str(apk), OPTIONS.apk], env=env, capture_output=True, check=True)
+                result = subprocess.run([OPTIONS.apksigner, "verify", "--print-certs", str(apk)], capture_output=True, text=True, check=True)
+                actual = re.search(r"certificate SHA-256 digest: ([0-9a-fA-F]+)", result.stdout).group(1).lower()
+                self.assertEqual(expected, digest)
+                self.assertEqual(expected, actual)
+                if OPTIONS.adb:
+                    self.adb("install", "-r", str(apk))
+                    installed = True
+                    if index == 0:
+                        self.adb("shell", "run-as", OPTIONS.package, "mkdir", "-p", "files")
+                        self.adb("shell", "run-as", OPTIONS.package, "tee", "files/signing-update-proof", text=proof)
+                        original_uid = self.adb("shell", "run-as", OPTIONS.package, "id", "-u").stdout.strip()
+                    else:
+                        self.assertEqual(proof, self.adb("shell", "run-as", OPTIONS.package, "cat", "files/signing-update-proof").stdout.strip())
+                        self.assertEqual(original_uid, self.adb("shell", "run-as", OPTIONS.package, "id", "-u").stdout.strip())
+            if OPTIONS.adb:
+                other, _, _ = prepare_signing(FakeStore(), self.password, self.root / "incompatible-key")
+                incompatible = self.root / "wrong-key.apk"
+                subprocess.run([OPTIONS.apksigner, "sign", "--ks", str(other), "--ks-key-alias", ALIAS,
+                                "--ks-pass", "env:DREAMS_TEST_PASSWORD", "--key-pass", "env:DREAMS_TEST_PASSWORD",
+                                "--out", str(incompatible), OPTIONS.apk], env=env, capture_output=True, check=True)
+                rejected = self.adb("install", "-r", str(incompatible), check=False)
+                self.assertNotEqual(0, rejected.returncode)
+                self.assertIn("UPDATE_INCOMPATIBLE", rejected.stdout + rejected.stderr)
+                self.assertEqual(proof, self.adb("shell", "run-as", OPTIONS.package, "cat", "files/signing-update-proof").stdout.strip())
+        finally:
+            if OPTIONS.adb and installed:
+                self.adb("uninstall", OPTIONS.package, check=False)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--apk")
     parser.add_argument("--apksigner")
+    parser.add_argument("--adb")
+    parser.add_argument("--package", default="com.malekira.hexdroid.personal.debug")
     OPTIONS, remaining = parser.parse_known_args()
     unittest.main(argv=[__file__, *remaining], verbosity=2)

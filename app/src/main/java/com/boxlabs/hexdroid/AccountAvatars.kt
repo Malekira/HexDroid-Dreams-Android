@@ -3,16 +3,10 @@ package com.boxlabs.hexdroid
 
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
-import java.net.URI
 import java.util.Locale
 
-/** Public, server-announced URLs only. The old nick.png alias is not a current-photo source. */
-internal fun currentAccountAvatarUrl(value: String?): String? {
-    val url = normalizeWebPhotoUrl(value) ?: return null
-    val uri = URI(url)
-    if (uri.host in photoHosts && Regex("^/avatar/Chat/[^/]+\\.png$",RegexOption.IGNORE_CASE).matches(uri.path)) return null
-    return url
-}
+/** Accept both published avatar generations; never derive a versioned filename. */
+internal fun currentAccountAvatarUrl(value: String?): String? = normalizeWebPhotoUrl(value)
 
 data class AccountAvatarPhoto(val values: Map<String,String> = emptyMap(), val revision: Long = 0) {
     fun metadata(key: String, value: String?, absent: Boolean = false): AccountAvatarPhoto {
@@ -52,27 +46,36 @@ data class AccountAvatarDirectory(
     val photos: Map<String,AccountAvatarPhoto> = emptyMap(),
     val pending: Map<String,AccountAvatarPhoto> = emptyMap(),
     val providerHost: String = "",
+    val accountNames: Map<String,String> = emptyMap(),
+    val registration: Map<String,Boolean> = emptyMap(),
 ) {
     private fun bounded(m: Map<String,AccountAvatarPhoto>) = m.entries.toList().takeLast(1024).associate { it.toPair() }
     fun account(nick: String, mapping: String): String? = accounts[ircCasefold(nick,mapping)]
-    fun url(nick: String, mapping: String): String? = account(nick,mapping)?.let { account ->
+    fun isRegistered(nick: String, mapping: String): Boolean =
+        registration[ircCasefold(nick,mapping)] ?: (account(nick,mapping) != null)
+    fun registered(nick: String, value: Boolean, mapping: String): AccountAvatarDirectory =
+        copy(registration = registration + (ircCasefold(nick,mapping) to value))
+    fun url(nick: String, mapping: String): String? = account(nick,mapping)?.takeIf { isRegistered(nick,mapping) }?.let { account ->
         val photo = photos[account]
-        photo?.url() ?: if (photo?.blocksFallback() == true) null else networkAccountAvatarUrl(providerHost,account)
+        photo?.url() ?: if (photo?.blocksFallback() == true) null else networkAccountAvatarUrl(providerHost,accountNames[account] ?: account)
     }
     fun chosenAvatarUrl(nick: String, mapping: String): String? = account(nick,mapping)?.let { photos[it]?.values?.get("saved-avatar") }
     fun scope(network: String, nick: String, mapping: String): String {
-        val account = account(nick,mapping) ?: return network + "\u0000guest"
+        val account = account(nick,mapping)?.takeIf { isRegistered(nick,mapping) } ?: return network + "\u0000guest"
         return network + "\u0000" + account + "\u0000" + (photos[account]?.revision ?: 0)
     }
     fun bind(nick: String, raw: String?, mapping: String): AccountAvatarDirectory {
         val key = ircCasefold(nick,mapping)
         val account = raw?.trim()?.takeIf { it.isNotEmpty() && it != "*" && it != "0" }?.lowercase(Locale.ROOT)
-        if (key in known && accounts[key] == account) return this
+        val names = if (account == null) accountNames else (accountNames + (account to raw!!.trim())).entries.toList().takeLast(4096).associate { it.toPair() }
+        if (key in known && accounts[key] == account && registration[key] != false)
+            return if (names == accountNames) this else copy(accountNames = names)
         val staged = if (key !in known && account != null) pending[key] else null
         val previousPhoto = account?.let { photos[it] } ?: AccountAvatarPhoto()
         val merged = staged?.let { AccountAvatarPhoto(previousPhoto.values + it.values,previousPhoto.revision) }
             ?.let { it.copy(revision = previousPhoto.revision + if (it.url() != previousPhoto.url()) 1 else 0) }
-        return copy(accounts = if (account == null) accounts - key else accounts + (key to account),
+        return copy(accountNames = names, registration = registration + (key to (account != null)),
+            accounts = if (account == null) accounts - key else accounts + (key to account),
             known = (known + key).takeLastSet(4096), pending = pending - key,
             photos = if (merged != null) bounded(photos + (account!! to merged)) else photos)
     }
@@ -90,12 +93,13 @@ data class AccountAvatarDirectory(
     }
     fun forget(nick: String, mapping: String): AccountAvatarDirectory {
         val key = ircCasefold(nick,mapping)
-        return copy(accounts = accounts - key,known = known - key,pending = pending - key)
+        return copy(accounts = accounts - key,known = known - key,pending = pending - key,registration = registration - key)
     }
     fun rename(from: String, to: String, mapping: String): AccountAvatarDirectory {
         val a = ircCasefold(from,mapping); val b = ircCasefold(to,mapping)
         if (a == b) return this
-        return copy(accounts = (accounts - a - b) + accounts[a]?.let { mapOf(b to it) }.orEmpty(),
+        return copy(registration = (registration - a - b) + registration[a]?.let { mapOf(b to it) }.orEmpty(),
+            accounts = (accounts - a - b) + accounts[a]?.let { mapOf(b to it) }.orEmpty(),
             known = (known - a - b) + if (a in known) setOf(b) else emptySet(),
             pending = (pending - a - b) + pending[a]?.let { mapOf(b to it) }.orEmpty())
     }
@@ -155,4 +159,15 @@ internal fun IrcViewModel.noteAccountWebAvatar(net: String, nick: String, value:
     }
     setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
     next.account(nick,conn.avatarCaseMapping)?.let { account -> next.photos[account]?.let { avatarWithdrawals.record(net,account,it) } }
+}
+
+/** Registered mode and account authentication are server evidence, never guessed from a nick. */
+internal fun IrcViewModel.noteAvatarRegistration(net: String, nick: String, registered: Boolean) {
+    val conn = _state.value.connections[net] ?: return
+    val next = conn.accountAvatars.registered(nick,registered,conn.avatarCaseMapping)
+    if (next == conn.accountAvatars) return
+    conn.accountAvatars.account(nick,conn.avatarCaseMapping)?.let {
+        RemoteBitmaps.invalidateScope(net + "\u0000" + it)
+    }
+    setNetConn(net) { it.copy(accountAvatars = next,avatarRevision = it.avatarRevision + 1) }
 }

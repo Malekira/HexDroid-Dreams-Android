@@ -1,82 +1,67 @@
-# Firma de HexDroid Dreams sin instalar nada
+# Firma permanente de DreamsIRC Android
 
-No necesitás Termux, una computadora, copiar claves ni crear tokens personales.
-Solo tenés que guardar **una contraseña** en GitHub; Actions se encarga de crear
-y conservar la clave de firma permanente.
+Las APK descargables deben usar siempre el mismo certificado. El flujo de
+compilación se detiene si falta la firma; no publica una APK con una clave
+temporal de desarrollo.
 
-## 1. Guardar una contraseña en GitHub
+## Único paso de configuración en GitHub
 
-Desde Chrome, con tu sesión iniciada, abrí:
-
-[GitHub → Secrets de Actions](https://github.com/Malekira/HexDroidVip/settings/secrets/actions)
-
-Pulsá **New repository secret** y completá:
+Abrí [Secrets de Actions del proyecto](https://github.com/Malekira/HexDroid-Dreams-Android/settings/secrets/actions/new)
+con tu sesión de propietario y creá un **Repository secret**:
 
 - **Name:** `DREAMS_SIGNING_PASSWORD`
-- **Secret:** una contraseña nueva de entre 20 y 128 caracteres, con letras,
-  números o símbolos, sin acentos, emojis ni saltos de línea.
+- **Secret:** una contraseña nueva y aleatoria de 20 a 128 caracteres ASCII,
+  generada y guardada en tu gestor de contraseñas, sin saltos de línea.
 
-Guardá esa contraseña en tu gestor privado: se necesita para recuperar la firma.
-Pulsá **Add secret**. No uses una variable pública ni envíes la contraseña al chat.
-No hacen falta los cuatro secretos del método anterior.
+No pegues la contraseña en el chat ni la guardes como una variable pública.
+Guardala por separado: será necesaria para recuperar la firma.
 
-## 2. Avisar que está listo
+Cuando esté guardada, avisá «Listo». Se puede reintentar la ejecución pendiente
+desde Actions; no hace falta instalar herramientas ni crear un token personal.
 
-Respondé **«Listo»**, sin pegar la contraseña. Se iniciará una nueva ejecución de
-la rama `feat/hexdroid-dreams-release`.
+## Qué comprueba la compilación
 
-Después de aprobar las pruebas, Actions:
+1. Crea el almacén PKCS12 solo la primera vez y lo guarda cifrado en un borrador
+   privado de Releases: **Firma privada de Dreams — NO PUBLICAR**.
+2. Registra la huella pública en el tag `dreams-signing-identity`.
+3. Descarga de nuevo la copia guardada y comprueba que es la misma clave.
+4. Usa esa identidad tanto para las pruebas Android como para la APK optimizada.
+5. Verifica la firma, el paquete y la versión antes de habilitar la descarga.
+   El ZIP descargable incluye `SIGNATURE.txt` con el certificado público.
 
-1. Crea una clave RSA de 3072 bits la primera vez, usando `keytool` y esa contraseña.
-2. Guarda el almacén PKCS12 protegido en un **borrador privado de GitHub Releases**,
-   llamado **Firma privada de Dreams — NO PUBLICAR**. No entra al repositorio Git,
-   artifacts públicos ni cachés. Ese borrador no es una versión de la aplicación.
-3. Registra únicamente la huella pública del certificado en el tag interno
-   `dreams-signing-identity`, sin claves ni contraseñas.
-4. Firma y verifica la APK final. Las ejecuciones siguientes descargan y comprueban
-   esa misma clave; no crean una clave nueva por compilación.
+Si falta una copia ya registrada, cambia la huella, la contraseña es incorrecta
+o el borrador se publica, el proceso se detiene. No reemplaza la firma.
 
-El permiso `contents: write` del job permite gestionar ese borrador y el marcador
-de identidad con el token automático de GitHub. No hace falta un token personal,
-no se modifica el upstream ni se fusionan ramas.
+Descargá una copia privada de `dreams-release.p12` desde el enlace que aparece
+en el resumen de Actions. Guardá el archivo y la contraseña en lugares
+recuperables por separado. No publiques el borrador ni borres el tag de identidad.
+La clave no se guarda en Git ni en artifacts o cachés públicos.
 
-Si la contraseña no abre el almacén, falta una copia ya registrada, cambia la
-huella o el borrador deja de ser privado, el proceso se detiene. No reemplaza
-silenciosamente la firma ni publica una APK con una identidad diferente.
+## Pasar desde las APK con firma temporal
 
-## 3. Descargar y conservar la copia privada
+El identificador sigue siendo `com.malekira.hexdroid.personal.debug`. Si Android
+rechaza actualizar la instalación anterior por su firma distinta, hace falta una
+única reinstalación para pasar a la clave permanente.
 
-El resumen de la ejecución incluirá un enlace al borrador privado. Abrilo con tu
-sesión de propietario y descargá **dreams-release.p12** como respaldo privado.
-Guardá ese archivo y la contraseña en lugares recuperables por separado.
+**No desinstales antes de tener la nueva APK y tus copias verificadas.**
 
-Los borradores no publicados de Releases solo son visibles para quienes tienen
-permisos de escritura en el repositorio. Además, el PKCS12 está protegido por la
-contraseña. **No publiques ese borrador, no borres su archivo y no borres el tag
-interno de identidad.** La huella pública puede compartirse; la clave y contraseña no.
+1. Desde Redes → ⋮ → Preferencias de la aplicación → Copia de seguridad y restauración, exportá una copia incluyendo el historial. Conservá también tus
+   scripts y los demás archivos que necesites trasladar. Guardá las copias fuera
+   del almacenamiento privado de la app y conservá sus contraseñas.
+2. Solo cuando la APK permanente esté disponible, desinstalá la versión temporal
+   si Android impide actualizarla e instalá la nueva.
+3. Restaurá tus copias y comprobá tus redes, contactos, ignorados, scripts e
+   historial. Podés necesitar volver a vincular la cuenta web del avatar.
+4. Las siguientes APK de esta línea usarán la misma firma y se instalarán como
+   actualizaciones normales, conservando los datos.
 
-El borrador no tiene el vencimiento de los artifacts temporales de Actions. La
-copia personal sigue siendo necesaria por si perdés acceso al repositorio.
+## Validación de la firma
 
-## 4. Instalar la APK final
+`tools/test_dreams_signing_vault.py` prueba creación, recuperación, reutilización,
+rechazo de sustituciones y protección del borrador con claves desechables.
+Con `--apk`, `--apksigner` y `--adb` comprueba en un emulador que dos APK con
+la misma clave se actualizan conservando datos y que Android rechaza otra clave.
+Nunca desinstala aplicaciones en un dispositivo físico: verifica que sea un emulador.
 
-En la ejecución de Actions, descargá **Artifacts → HexDroid-Dreams-release**.
-Extraé el ZIP en Mis archivos de Samsung y abrí **HexDroid-Dreams-release.apk**.
-
-Dreams se instala junto a la versión de prueba Personal. Mantené Personal mientras
-exportás e importás ajustes, scripts e historiales y comprobás que no falta nada.
-Ver [DREAMS_RELEASE.md](DREAMS_RELEASE.md) para el traslado de datos y la revisión
-de la APK release antes de publicarla como versión definitiva.
-
-## Métodos anteriores y validación
-
-La importación de una clave propia con cuatro secretos sigue disponible como
-alternativa avanzada. No se debe mezclar con `DREAMS_SIGNING_PASSWORD`; el workflow
-rechaza la mezcla en vez de elegir o cambiar la identidad automáticamente.
-
-`tools/test_dreams_signing_vault.py` prueba generación real con `keytool`, reutilización
-de la misma clave, permisos privados, recuperación tras un fallo de metadatos y
-rechazo de cambios de identidad/contraseña o pérdidas de la copia. Con `--apk` y
-`--apksigner`, también firma y verifica APKs reales con una clave desechable de
-prueba. El almacenamiento de GitHub se simula en esas pruebas; la operación real
-del borrador se comprobará en Actions después de configurar el secreto.
+La rama de preparación es `fix/dreamsirc-1.0.31-stable-signing`. La publicación
+de la APK depende de que estas pruebas y la configuración de firma aprueben.

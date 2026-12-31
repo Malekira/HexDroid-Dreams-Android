@@ -16,7 +16,7 @@ class AccountPhotoRecoveryTest {
         assertEquals(scope,d.scope("net","DifferentNick","rfc1459"))
         assertNull(d.copy(providerHost = "irc.other.example").url("DifferentNick","rfc1459"))
         assertNull(networkAccountAvatarUrl("viciochat.org.evil.example","Alice"))
-        assertNull(networkAccountAvatarUrl("irc.chatzona.org","Alice"))
+        assertEquals("https://chat-avatars.chateagratis.net/avatar/Chat/Alice.png",networkAccountAvatarUrl("irc.chatzona.org","Alice"))
         assertNull(d.bind("DifferentNick","*","rfc1459").url("DifferentNick","rfc1459"))
     }
     @Test fun metadataOverridesTheProviderAndOnlyExplicitWithdrawalDisablesThePhoto() {
